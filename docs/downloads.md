@@ -137,7 +137,9 @@ but a click on this page.
 
 ## How a file comes
 
-The engine, `src/downloads/transfer.rs`, follows vget:
+The engine, `src/downloads/transfer.rs`, began as vget's and keeps its numbers: twelve streams,
+chunks of 8 MB, the `.part.json`. Since 2026-11-28 it asks differently (step 3; vget asks the
+server for every chunk):
 
 1. The first request asks for the first chunk, `Range: bytes=0-8388607` (or the first chunk still
    missing of a stopped download). A 206 answer gives the file's size and says the server does
@@ -160,23 +162,37 @@ The engine, `src/downloads/transfer.rs`, follows vget:
    partial files removed, within the folder so reached: a link put in place of a folder under the
    download folder, or a path that climbs out of it, sends nothing anywhere else. The download
    folder itself is the user's choice and is followed wherever it leads.
-3. `<name>.part.json` records which chunks are done, the address they came from and the server's
-   Last-Modified for the file. Retry, or a later download of the same file, goes on from there:
-   "12 MB of 48 MB kept"; a `.part` of another file of the same size, or of this file changed on
-   the server since, is not gone on from.
-4. A chunk that fails is tried again from the last byte written, up to ten times, after a pause that
+3. A server may answer a request for a file with a redirect to where the file is: PikPak answers
+   every one that way, with a signed link to a node of its CDN, and another node each time. A
+   stream keeps the address it was sent to and asks there for its next chunk, without going by the
+   server again, for as long as that address answers with the bytes asked for. So a file costs the
+   server a request a stream, not a request a chunk, and each stream stays on a connection that is
+   up to speed (what that is worth is under What PikPak does, below). The account goes along only
+   where it went along with the redirect: never to another origin. An address that stops
+   answering, whatever the reason (the link ran out, the node is gone), is given up, and the
+   stream asks the server again as it did for its first chunk; that is not a try that failed. A
+   server whose links are good for one answer each is found out after three of them refused with
+   none taken: every chunk of that file then goes by the server, as all did before.
+4. `<name>.part.json` records which chunks are done, the address they came from (the server's, not
+   a node's) and the server's Last-Modified for the file. Retry, or a later download of the same
+   file, goes on from there: "12 MB of 48 MB kept"; a `.part` of another file of the same size, or
+   of this file changed on the server since, is not gone on from.
+5. A chunk that fails is tried again from the last byte written, up to ten times, after a pause that
    grows from half a second to eight, whatever the failure: a dropped connection, a 404 from a CDN
    node that does not have the file yet (PikPak does that), a 200 where a 206 was due; so is the
    first request. Only the disk stops a file at once: a file is refused before it starts when the
    disk has not its size and a quarter of a gigabyte to spare, and one of unknown size stops when
    the disk is that nearly full. A server that answers 429, 502, 503 or 504 is
    busy, not broken: PikPak does that while it fetches a file from cold storage, and when it is
-   pressed. Then every stream holds back for two seconds before its next request, and the file
+   pressed. A node the request was sent on to that says so is asked once more, at once: PikPak's
+   nodes say it to one request in thirty, and take the same request a moment later. When it is the
+   server itself, or the node says it twice, every stream that has to ask the server holds back
+   two seconds before it does, while the streams that have their addresses go on, and the file
    waits up to five minutes for the server before it is given up on; such answers are not counted
-   as tries, and the page says "Server busy (HTTP 503), trying again…" only once the server has been
-   busy for five seconds (a 503 or two in passing is nothing to tell of). A server that answers 200
+   as tries, and the page says "Server busy (HTTP 503), trying again…" only once nothing has come
+   for five seconds (a 503 or two in passing is nothing to tell of). A server that answers 200
    to a range gets the file over one connection.
-5. Done, `.part` takes the file's name, or "name (2).ext" when that name is taken, and the file is
+6. Done, `.part` takes the file's name, or "name (2).ext" when that name is taken, and the file is
    marked as the download it is (macOS's quarantine, as a browser marks what it saves, with the
    file's address and without the account): the Finder says where it came from, and Gatekeeper
    looks at it as at any download. A photo or video saved from a chat into the user's Downloads
@@ -190,9 +206,10 @@ background, and the Mac does not go to sleep on its own. The speed shown is over
 seconds; what a CDN gives varies from minute to minute by a factor of two, and the figure follows
 it. Which protocol a server speaks is in the log, not on the page.
 
-What the engine does goes line by line into `downloads.log` next to settings.toml: each probe and
-chunk with the protocol, how long the server took to answer and how fast the bytes came, every
-retry and why, each listing. It starts afresh past 8 MB, and shows addresses without the account
+What the engine does goes line by line into `downloads.log` next to settings.toml: each first
+request with the protocol, each chunk with the host it came from and whether the stream asked
+there directly, how long the answer took and how fast the bytes came, every retry and why, each
+listing. It starts afresh past 8 MB, and shows addresses without the account
 or query that may be in them (a CDN's signed link). When a server is slow, that file says
 where the time goes. Cancel keeps the `.part` files for a retry; Remove from list takes a stopped or
 finished file off the list, and a stopped one's `.part` files with it (removing is giving up); Clear
@@ -214,13 +231,24 @@ second across an ocean). Redirects are followed, the credentials left behind whe
 TLS is rustls with the platform's trust store: a certificate the Mac trusts, including one you
 trusted yourself in Keychain Access, passes.
 
-What PikPak does, measured on 2026-10-16: its WebDAV host (HTTP/2, in Singapore) answers every file
-request with a redirect to a CDN node, `dl-z01a-00xx.mypikpak.net`, which speaks HTTP/1.1 only and
-gives each connection between 1 and 10 MB/s, a different node each time. So the speed is a matter
-of the tail, not of the protocol: with vget's 12 streams and 8 MB chunks the same 1 GB file came
-at the same speed as with vget in the same minute (35 to 40 MB/s on average, the tail included).
-More streams, larger chunks and a taken tail bought 60 on average, and 503s with it; the maintainer
-chose vget's parameters and no 503s.
+What PikPak does. Its WebDAV host (HTTP/2, in Singapore) answers every file request with a
+redirect to a CDN node, `dl-z01a-00xx.mypikpak.net`, which speaks HTTP/1.1 only. Measured on
+2026-11-28 from California, 185 ms away from both: a new connection to a node takes half a second
+to open and two more to get up to speed, and then carries 22 MB/s by itself (macOS's receive
+window of 4 MB is what holds it there); left idle, it starts over. Asked through the server for
+every chunk, each stream was sent to another node each time, so that every 8 MB chunk cost two
+round trips and a start from slow, and was over before its connection was up to speed: twelve
+streams brought 40 to 48 MB/s. With the addresses kept (step 3), the same twelve streams, in turns
+with the old way, brought 62, and a file of 7.7 GB that had taken 191 seconds that evening came in
+128, the same to the byte, with 14 requests to the server where there had been 974. What holds
+twelve streams to some 60 to 65 MB/s is then the path, not the engine: 24 streams, or receive
+buffers of 8 MB, added little or nothing that evening. A node answers 503 to about one request in
+thirty, and to half the links it sees for the first time when several come together; asked again
+at once it takes the same request, which is why a stream asks once more (step 5). The
+measurements of 2026-10-16 (the same speed as vget with vget's numbers; more streams, larger
+chunks and a taken tail for 60 on average, and 503s with them) were of an engine that asked the
+server for every chunk, as vget does. vget is where the engine came from, not what it is held to
+(the maintainer's word of 2026-11-28).
 
 ## FTP, FTPS and SFTP
 
@@ -329,5 +357,6 @@ Copy link gives `sftp://me@host:2222/films/film.mkv` or `ftps://…` for those s
   `src/telegram/viewer.rs` (`view_file`: a downloaded photo or video in the viewer).
 - `cargo test downloads`: the listing parser, the addresses, and the engine against a file server
   on the loopback: chunks over several connections, going on from an earlier try, one stream without
-  ranges, a failed chunk tried again, a refused password, a cancel; the names of the ninth round
-  ("name (2).ext", a folder that cannot move into itself, a refusal's words).
+  ranges, a failed chunk tried again, a refused password, a cancel; a server that redirects to
+  another (the address kept, lost, busy, and good for one answer only); the names of the ninth
+  round ("name (2).ext", a folder that cannot move into itself, a refusal's words).

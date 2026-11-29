@@ -1,12 +1,14 @@
-//! The transfer engine: one file over several connections at once, as vget does it. A probe asks
-//! for the first two bytes with a Range header: a 206 answer gives the file's size and says the
-//! server does ranges, so the file is cut into chunks of 8 MB, fetched by a pool of workers (12
-//! streams by default: over HTTP/2 they share one connection, over HTTP/1.1 each has its own) and
-//! written into a pre-sized `.part` file at their offsets by a writer thread. Which chunks are
-//! done is kept in `.part.json`, so a stopped download goes on where it was. A chunk that fails
-//! is fetched again from the last byte written, up to ten times with a growing pause, whatever
-//! the failure but the disk; a server that answers 200 to a range gets one stream. Done, the
-//! `.part` file takes its name.
+//! The transfer engine: one file over several connections at once, with vget's numbers. The first
+//! request asks for the first chunk with a Range header: a 206 answer gives the file's size and
+//! says the server does ranges, so the file is cut into chunks of 8 MB, fetched by a pool of
+//! workers (12 streams by default: over HTTP/2 they share one connection, over HTTP/1.1 each has
+//! its own) and written into a pre-sized `.part` file at their offsets by a writer thread. A
+//! stream that the server redirected (to a CDN's node, say) asks there for its next chunks, on
+//! the connection it has, and goes by the server again only when that address stops answering
+//! (`fetch_range`). Which chunks are done is kept in `.part.json`, so a stopped download goes on
+//! where it was. A chunk that fails is fetched again from the last byte written, up to ten times
+//! with a growing pause, whatever the failure but the disk; a server that answers 200 to a range
+//! gets one stream. Done, the `.part` file takes its name.
 //!
 //! The engine is async inside (http.rs: hyper on its own runtime) and blocking outside: `download`
 //! runs the whole transfer on the caller's thread with `Http::block_on`, and reports progress to
@@ -21,7 +23,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::FileExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -33,7 +35,7 @@ use hyper::{Method, Request, Response, Version};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
-use super::http::{Failure, Http};
+use super::http::{Failure, Http, Location};
 use super::log;
 
 /// Streams per file unless settings say otherwise: vget's 12. Measured against PikPak's CDN, 24
@@ -56,11 +58,15 @@ const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Writes waiting for the writer thread before the streams pause.
 const WRITES_IN_FLIGHT: usize = 64;
 /// A server that answers 429, 502, 503 or 504 is busy, not broken: PikPak does that while it
-/// fetches a file from cold storage, and when it is pressed. Then every stream of the file
-/// pauses before its next request, and the file waits for the server this long before it is
-/// given up on; such answers are not counted as tries.
+/// fetches a file from cold storage, and when it is pressed. Then every stream of the file that
+/// has to ask the server pauses before it does (one that has the address of a node asks there,
+/// `fetch_range`), and the file waits for the server this long before it is given up on; such
+/// answers are not counted as tries.
 const BUSY_PAUSE: Duration = Duration::from_secs(2);
 const BUSY_PATIENCE: Duration = Duration::from_secs(5 * 60);
+/// How many of the addresses a server redirected the streams to may refuse a later chunk, while
+/// none has taken one, before the file's streams stop asking there (`Shared::addresses_hold`).
+const ADDRESSES_TRIED: u32 = 3;
 /// Room a volume must keep beyond a file: for the system, and for the files of a folder arriving
 /// beside it. A file that cannot fit is refused before it fills the disk, not at its end.
 const SPACE_MARGIN: u64 = 256 * 1024 * 1024;
@@ -188,6 +194,23 @@ impl Source {
         }
         builder.body(Full::default()).map_err(|err| Error::Protocol(format!("bad address: {err}")))
     }
+
+    /// A GET of `range` of the file at the address the server sent a stream to (`fetch_range`):
+    /// the account goes along only where it went along with the redirect.
+    fn request_at(&self, http: &Http, location: &Location, range: &str) -> Result<Request<Full<Bytes>>, Error> {
+        let mut builder = http.request(Method::GET, &location.address.to_string()).header(RANGE, range);
+        if location.with_account
+            && let Some(authorization) = &self.authorization
+        {
+            builder = builder.header(AUTHORIZATION, authorization.as_str());
+        }
+        builder.body(Full::default()).map_err(|err| Error::Protocol(format!("bad address: {err}")))
+    }
+
+    /// The server's host, for the log.
+    fn host(&self) -> String {
+        self.url.parse::<hyper::Uri>().ok().and_then(|address| address.host().map(str::to_string)).unwrap_or_default()
+    }
 }
 
 /// Why a file did not arrive.
@@ -307,6 +330,10 @@ struct Shared {
     /// The server said it is busy: when it did first, until when the streams hold back, and what
     /// it said.
     busy: Mutex<Busy>,
+    /// An address the server sent a stream to answered when asked again, for a later chunk
+    /// (`fetch_range`); and how many of them refused, for `addresses_hold`.
+    held: AtomicBool,
+    refusals: AtomicU32,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -358,6 +385,20 @@ impl Shared {
         *self.busy.lock().unwrap() = Busy::default();
     }
 
+    /// Whether a stream asks again where the server sent it: until a few such addresses have
+    /// refused and none has answered. A server may sign its links for one request each; then
+    /// every chunk goes by the server, as it did before addresses were kept, at the price of
+    /// these few requests.
+    fn addresses_hold(&self) -> bool {
+        self.held.load(Ordering::Relaxed) || self.refusals.load(Ordering::Relaxed) < ADDRESSES_TRIED
+    }
+
+    /// A stream got its bytes at the address it had: the file is coming, however busy the server
+    /// is to the streams that ask it. They hold back as they did; the file is not given up on.
+    fn note_flowing(&self) {
+        self.busy.lock().unwrap().since = None;
+    }
+
     /// The status a busy server keeps answering, once it has for a while; 0 otherwise.
     fn busy_code(&self) -> u16 {
         let busy = self.busy.lock().unwrap();
@@ -367,7 +408,7 @@ impl Shared {
         }
     }
 
-    /// Hold back while the server is busy.
+    /// Hold back while the server is busy: before asking it, not a node whose address a stream has.
     async fn wait_if_busy(&self) -> Result<(), Error> {
         loop {
             let until = self.busy.lock().unwrap().until;
@@ -436,6 +477,8 @@ pub fn probe(http: &Http, source: &Source) -> Result<Probe, Error> {
 struct Head {
     probe: Probe,
     response: Response<Incoming>,
+    /// Where the answer came from, when the server sent the request elsewhere.
+    location: Option<Location>,
     /// Where the body's bytes start in the file, and where they end (exclusive).
     from: u64,
     to: u64,
@@ -448,7 +491,7 @@ struct Head {
 async fn open_once(http: &Http, source: &Source, dest: &Path) -> Result<Head, Error> {
     let (from, to) = first_range(dest, &source.url);
     let started = Instant::now();
-    let response = http.send(source.request(http, Some(&format!("bytes={from}-{}", to - 1)))?).await?;
+    let (response, location) = http.send_located(source.request(http, Some(&format!("bytes={from}-{}", to - 1)))?).await?;
     let protocol = Protocol::of(response.version());
     let status = response.status().as_u16();
     log::line(format!("first {}: {} {status} in {} ms", source.shown(), protocol.name(), started.elapsed().as_millis()));
@@ -456,14 +499,14 @@ async fn open_once(http: &Http, source: &Source, dest: &Path) -> Result<Head, Er
         206 => {
             let range = range_of(&response, from)?;
             let served = (range.last + 1).min(to);
-            Ok(Head { probe: Probe { size: range.total, ranges: range.total.is_some(), protocol }, response, from, to: served })
+            Ok(Head { probe: Probe { size: range.total, ranges: range.total.is_some(), protocol }, response, location, from, to: served })
         }
         // 416: nothing at `from`; the file is empty, or smaller than it was when it was stopped.
         416 => {
             let size = content_range_total(&response).unwrap_or(0);
-            Ok(Head { probe: Probe { size: Some(size), ranges: true, protocol }, response, from, to: from })
+            Ok(Head { probe: Probe { size: Some(size), ranges: true, protocol }, response, location, from, to: from })
         }
-        200 => Ok(Head { probe: Probe { size: content_length(&response), ranges: false, protocol }, response, from: 0, to: 0 }),
+        200 => Ok(Head { probe: Probe { size: content_length(&response), ranges: false, protocol }, response, location, from: 0, to: 0 }),
         code => Err(status_error(code)),
     }
 }
@@ -719,6 +762,8 @@ async fn multi(
         parts: Mutex::new(Vec::new()),
         parts_left: Mutex::new(parts_left),
         busy: Mutex::new(Busy::default()),
+        held: AtomicBool::new(false),
+        refusals: AtomicU32::new(0),
     });
     progress(already, total, 0);
     let (sender, receiver) = mpsc::channel::<Write>(WRITES_IN_FLIGHT);
@@ -731,13 +776,13 @@ async fn multi(
     let mut spawned = 0;
     if let Some(first) = first {
         shared.parts.lock().unwrap().push(first.clone());
-        set.spawn_on(head_worker(http.clone(), source.clone(), shared.clone(), sender.clone(), first, head.response, permit), http.handle());
+        set.spawn_on(head_worker(http.clone(), source.clone(), shared.clone(), sender.clone(), first, head.response, head.location, permit), http.handle());
         spawned += 1;
     } else {
         drop(permit);
     }
     for _ in spawned..workers {
-        set.spawn_on(worker(http.clone(), source.clone(), shared.clone(), sender.clone()), http.handle());
+        set.spawn_on(worker(http.clone(), source.clone(), shared.clone(), sender.clone(), None), http.handle());
     }
     drop(sender);
     // Progress every tick, and the user's cancel passed on, until the last worker is done.
@@ -821,8 +866,9 @@ impl Writer {
 }
 
 /// One worker: the next chunk, then the tail of another stream's, until there is nothing left,
-/// the file failed, or the user stopped it.
-async fn worker(http: Http, source: Arc<Source>, shared: Arc<Shared>, writer: mpsc::Sender<Write>) {
+/// the file failed, or the user stopped it. `location` is where the server sent this stream when
+/// it asked last, if it did: the stream asks there for one chunk after another (`fetch_range`).
+async fn worker(http: Http, source: Arc<Source>, shared: Arc<Shared>, writer: mpsc::Sender<Write>, mut location: Option<Location>) {
     loop {
         if shared.abort.load(Ordering::Relaxed) {
             return;
@@ -830,7 +876,7 @@ async fn worker(http: Http, source: Arc<Source>, shared: Arc<Shared>, writer: mp
         // A stream of the transfer's budget, shared with the other files of a folder.
         let Ok(permit) = shared.budget.clone().acquire_owned().await else { return };
         let Some(part) = next_part(&shared) else { return };
-        let outcome = fetch_part(&http, &source, &shared, &writer, &part).await;
+        let outcome = fetch_part(&http, &source, &shared, &writer, &part, &mut location).await;
         drop(permit);
         shared.parts.lock().unwrap().retain(|other| !other.same(&part));
         match outcome {
@@ -846,21 +892,37 @@ async fn worker(http: Http, source: Arc<Source>, shared: Arc<Shared>, writer: mp
 
 /// The worker with the first answer: it streams that body in, under the permit the first
 /// request already holds, then goes on like any other.
-async fn head_worker(http: Http, source: Arc<Source>, shared: Arc<Shared>, writer: mpsc::Sender<Write>, part: Part, mut response: Response<Incoming>, permit: tokio::sync::OwnedSemaphorePermit) {
+#[allow(clippy::too_many_arguments)]
+async fn head_worker(
+    http: Http,
+    source: Arc<Source>,
+    shared: Arc<Shared>,
+    writer: mpsc::Sender<Write>,
+    part: Part,
+    mut response: Response<Incoming>,
+    mut location: Option<Location>,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) {
     let from = part.offset.load(Ordering::Relaxed);
     let end = part.stop.load(Ordering::Relaxed) - 1;
-    let streamed = stream_body(response.body_mut(), &part, &shared, &writer, from, end, Instant::now(), Duration::ZERO).await;
+    let served = Served { by: location.as_ref().map(|location| location.host().to_string()).unwrap_or_else(|| source.host()), directly: false };
+    let streamed = stream_body(response.body_mut(), &part, &shared, &writer, from, end, Instant::now(), Duration::ZERO, &served).await;
     drop(response);
-    // Done, or not: `fetch_part` finishes the part, from where the head's body stopped if it did.
+    // Done, or not: `fetch_part` finishes the part, from where the head's body stopped if it did
+    // (and by way of the server then: an address whose body broke off is not asked again).
     let outcome = match streamed {
         Err(err @ Error::Disk(_)) => Err(err),
         Err(Error::Cancelled) => Err(Error::Cancelled),
-        Ok(()) | Err(_) => fetch_part(&http, &source, &shared, &writer, &part).await,
+        Ok(()) => fetch_part(&http, &source, &shared, &writer, &part, &mut location).await,
+        Err(_) => {
+            location = None;
+            fetch_part(&http, &source, &shared, &writer, &part, &mut location).await
+        }
     };
     drop(permit);
     shared.parts.lock().unwrap().retain(|other| !other.same(&part));
     match outcome {
-        Ok(()) => worker(http, source, shared, writer).await,
+        Ok(()) => worker(http, source, shared, writer, location).await,
         Err(Error::Cancelled) => {}
         Err(err) => shared.fail(err),
     }
@@ -877,7 +939,7 @@ fn next_part(shared: &Shared) -> Option<Part> {
 
 /// `part`, tried again from the last byte handed over when the stream fails; the chunk is marked
 /// done once its last part is.
-async fn fetch_part(http: &Http, source: &Source, shared: &Shared, writer: &mpsc::Sender<Write>, part: &Part) -> Result<(), Error> {
+async fn fetch_part(http: &Http, source: &Source, shared: &Shared, writer: &mpsc::Sender<Write>, part: &Part, location: &mut Option<Location>) -> Result<(), Error> {
     let mut attempts: u32 = 0;
     loop {
         if shared.abort.load(Ordering::Relaxed) {
@@ -887,12 +949,11 @@ async fn fetch_part(http: &Http, source: &Source, shared: &Shared, writer: &mpsc
         if from >= part.stop.load(Ordering::Relaxed) {
             break;
         }
-        shared.wait_if_busy().await?;
-        match fetch_range(http, source, part, shared, writer).await {
+        match fetch_range(http, source, part, shared, writer, location).await {
             Ok(()) => break,
             Err(Error::Cancelled) => return Err(Error::Cancelled),
-            // Busy: every stream holds back a moment, and this one asks again, as often as the
-            // file is worth waiting for.
+            // Busy: every stream that asks the server holds back a moment, and this one asks
+            // again, as often as the file is worth waiting for.
             Err(Error::Status(code)) if is_busy(code) => {
                 log::line(format!("chunk {} of {}: busy, HTTP {code}", part.chunk, source.shown()));
                 shared.note_busy(code)?;
@@ -932,33 +993,121 @@ async fn fetch_part(http: &Http, source: &Source, shared: &Shared, writer: &mpsc
 }
 
 /// A request for the bytes of `part` from its offset to its stop, and its body streamed in.
-async fn fetch_range(http: &Http, source: &Source, part: &Part, shared: &Shared, writer: &mpsc::Sender<Write>) -> Result<(), Error> {
+///
+/// A server may answer a request for a file with a redirect to where the file is: PikPak sends
+/// every one to a node of its CDN, with a signed link, and to another node each time. The stream
+/// keeps that address (`location`) and asks there for its next part, without going by the server
+/// again: one round trip less for every chunk, and, what counts for more, on the connection it
+/// already has. Across an ocean a connection takes two seconds to get up to speed, and one left
+/// idle while its stream is sent to other nodes starts over, so that a chunk of 8 MB asked of
+/// another node each time is over before its connection is up to speed. Measured against PikPak
+/// on 2026-11-28 (docs/downloads.md), in turns, over the same twelve streams: 48 MB/s by way of
+/// the server for every chunk, 62 at the addresses kept, with a tenth of the requests to the
+/// server.
+///
+/// A node that says it is busy is asked once more, at once: PikPak's nodes say so to one request
+/// in thirty, and to half the links they see for the first time when several come together, and
+/// take the same request a moment later. An address that still does not answer with the bytes
+/// asked for, whatever the reason (the link ran out, the node is busy or gone), is given up,
+/// and the stream asks the server as it did for its first chunk; that is not a try that failed.
+/// Only the streams that ask the server hold back while it is busy: the others have their
+/// addresses, and their bytes are coming.
+async fn fetch_range(http: &Http, source: &Source, part: &Part, shared: &Shared, writer: &mpsc::Sender<Write>, location: &mut Option<Location>) -> Result<(), Error> {
     let from = part.offset.load(Ordering::Relaxed);
     let end = part.stop.load(Ordering::Relaxed) - 1;
-    let started = Instant::now();
-    let mut response = http.send(source.request(http, Some(&format!("bytes={from}-{end}")))?).await?;
-    let answered = started.elapsed();
-    match response.status().as_u16() {
-        206 => {
-            let range = range_of(&response, from)?;
-            if let Some(total) = range.total
-                && total != shared.total
+    let range = format!("bytes={from}-{end}");
+    let (mut response, served, started) = 'answer: {
+        if let Some(known) = location.take().filter(|_| shared.addresses_hold()) {
+            let started = Instant::now();
+            let mut asked = ask_there(http, source, &known, &range, from, shared.total).await;
+            if let Err(Error::Status(code)) = &asked
+                && is_busy(*code)
             {
-                return Err(Error::Protocol(format!("the file's size on the server changed: {total} bytes where it was {}", shared.total)));
+                log::line(format!("chunk {} at {}: busy, HTTP {code}; asking it once more", part.chunk, known.host()));
+                asked = ask_there(http, source, &known, &range, from, shared.total).await;
             }
-            shared.note_fine();
+            match asked {
+                Ok((response, found)) => {
+                    shared.held.store(true, Ordering::Relaxed);
+                    shared.note_flowing();
+                    let served = Served { by: found.host().to_string(), directly: true };
+                    *location = Some(found);
+                    break 'answer (response, served, started);
+                }
+                Err(err) => {
+                    shared.refusals.fetch_add(1, Ordering::Relaxed);
+                    log::line(format!("chunk {} at {}: {err}; asking the server again", part.chunk, known.host()));
+                }
+            }
         }
-        200 => return Err(Error::Protocol("the server ignored the range it said it would answer".into())),
-        code => return Err(status_error(code)),
+        shared.wait_if_busy().await?;
+        let started = Instant::now();
+        let (response, found) = match ask(http, source.request(http, Some(&range))?, from, shared.total).await {
+            (Ok(response), found) => (response, found),
+            // The server sent the request on, and where it sent it says it is busy: that node
+            // is asked once more before the server is held to be busy.
+            (Err(Error::Status(code)), Some(node)) if is_busy(code) => {
+                log::line(format!("chunk {} at {}: busy, HTTP {code}; asking it once more", part.chunk, node.host()));
+                let (response, found) = ask_there(http, source, &node, &range, from, shared.total).await?;
+                (response, Some(found))
+            }
+            (Err(err), _) => return Err(err),
+        };
+        shared.note_fine();
+        let served = Served { by: found.as_ref().map(|found| found.host().to_string()).unwrap_or_else(|| source.host()), directly: false };
+        *location = found;
+        (response, served, started)
+    };
+    let answered = started.elapsed();
+    let streamed = stream_body(response.body_mut(), part, shared, writer, from, end, started, answered, &served).await;
+    // An address whose body broke off is not asked again.
+    if matches!(streamed, Err(Error::Connection(_))) {
+        *location = None;
     }
-    stream_body(response.body_mut(), part, shared, writer, from, end, started, answered).await
+    streamed
+}
+
+/// Send `request`, which asks for the bytes of the file from `from`: the answer, taken when it
+/// is those bytes, of the file as its first answer described it (`total`); and where the answer
+/// came from, when the request was sent elsewhere, whether it is taken or not.
+async fn ask(http: &Http, request: Request<Full<Bytes>>, from: u64, total: u64) -> (Result<Response<Incoming>, Error>, Option<Location>) {
+    let (response, location) = match http.send_located(request).await {
+        Ok(answer) => answer,
+        Err(failure) => return (Err(failure.into()), None),
+    };
+    let refused = match response.status().as_u16() {
+        206 => match range_of(&response, from) {
+            Ok(range) if range.total.is_some_and(|size| size != total) => {
+                Error::Protocol(format!("the file's size on the server changed: {} bytes where it was {total}", range.total.unwrap_or_default()))
+            }
+            Ok(_) => return (Ok(response), location),
+            Err(err) => err,
+        },
+        200 => Error::Protocol("the server ignored the range it said it would answer".into()),
+        code => status_error(code),
+    };
+    (Err(refused), location)
+}
+
+/// Ask for `range` of the file at `location`, an address the server sent a stream to; with the
+/// address the answer came from: that one, or where it sent the request in its turn.
+async fn ask_there(http: &Http, source: &Source, location: &Location, range: &str, from: u64, total: u64) -> Result<(Response<Incoming>, Location), Error> {
+    let (answer, moved) = ask(http, source.request_at(http, location, range)?, from, total).await;
+    Ok((answer?, moved.unwrap_or_else(|| location.clone())))
+}
+
+/// Who sent a body, for the log: the host, and whether the stream asked it directly, at the
+/// address it had, or was sent there by the server.
+struct Served {
+    by: String,
+    directly: bool,
 }
 
 /// The bytes of a body that starts at `from` and runs to `end`, handed to the writer for where
 /// they belong, up to the part's stop (less than `end` when a server sends more than the part);
 /// the offset moves as they go.
 #[allow(clippy::too_many_arguments)]
-async fn stream_body(body: &mut Incoming, part: &Part, shared: &Shared, writer: &mpsc::Sender<Write>, from: u64, end: u64, started: Instant, answered: Duration) -> Result<(), Error> {
+async fn stream_body(body: &mut Incoming, part: &Part, shared: &Shared, writer: &mpsc::Sender<Write>, from: u64, end: u64, started: Instant, answered: Duration, served: &Served) -> Result<(), Error> {
     let mut offset = from;
     loop {
         let stop = part.stop.load(Ordering::Relaxed);
@@ -971,8 +1120,10 @@ async fn stream_body(body: &mut Incoming, part: &Part, shared: &Shared, writer: 
             }
             let seconds = started.elapsed().as_secs_f64();
             log::line(format!(
-                "chunk {}: answered in {} ms, {} in {seconds:.2} s ({:.1} MB/s)",
+                "chunk {} from {}{}: answered in {} ms, {} in {seconds:.2} s ({:.1} MB/s)",
                 part.chunk,
+                served.by,
+                if served.directly { ", asked directly" } else { "" },
                 answered.as_millis(),
                 size_words(offset - from),
                 (offset - from) as f64 / (1024.0 * 1024.0) / seconds.max(0.001)
@@ -1390,6 +1541,8 @@ mod tests {
         failures: Arc<AtomicUsize>,
         missing: Arc<AtomicUsize>,
         probe_failures: Arc<AtomicUsize>,
+        /// The requests that came with an Authorization header.
+        with_account: Arc<AtomicUsize>,
     }
 
     fn serve(content: Vec<u8>, ranges: bool, authorization: Option<&str>) -> FileServer {
@@ -1400,9 +1553,10 @@ mod tests {
         let failures = Arc::new(AtomicUsize::new(0));
         let missing = Arc::new(AtomicUsize::new(0));
         let probe_failures = Arc::new(AtomicUsize::new(0));
+        let with_account = Arc::new(AtomicUsize::new(0));
         let content = Arc::new(content);
         let authorization = authorization.map(str::to_string);
-        let counters = Arc::new(Counters { failures: failures.clone(), missing: missing.clone(), probe_failures: probe_failures.clone() });
+        let counters = Arc::new(Counters { failures: failures.clone(), missing: missing.clone(), probe_failures: probe_failures.clone(), with_account: with_account.clone() });
         let (opened, seen) = (connections.clone(), requests.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -1412,7 +1566,7 @@ mod tests {
                 std::thread::spawn(move || answer(stream, &content, ranges, authorization.as_deref(), &seen, &counters));
             }
         });
-        FileServer { url: format!("http://127.0.0.1:{port}/film.mkv"), connections, requests, failures, missing, probe_failures }
+        FileServer { url: format!("http://127.0.0.1:{port}/film.mkv"), connections, requests, failures, missing, probe_failures, with_account }
     }
 
     /// How many of the next requests the server turns away, and how.
@@ -1420,6 +1574,7 @@ mod tests {
         failures: Arc<AtomicUsize>,
         missing: Arc<AtomicUsize>,
         probe_failures: Arc<AtomicUsize>,
+        with_account: Arc<AtomicUsize>,
     }
 
     /// Takes one from `counter` when there is one to take.
@@ -1461,6 +1616,9 @@ mod tests {
                 }
             }
             requests.lock().unwrap().push(range.clone().unwrap_or_default());
+            if given.is_some() {
+                counters.with_account.fetch_add(1, Ordering::SeqCst);
+            }
             // The first request of a download asks from byte 0 (a two-byte probe, or the first
             // chunk); the rest are "chunks" here.
             let probe = range.as_deref().is_some_and(|range| range.starts_with("bytes=0-"));
@@ -1526,7 +1684,12 @@ mod tests {
     }
 
     fn fetch(server: &FileServer, dest: &Path, connections: usize) -> Result<PathBuf, Error> {
-        download(http::client(), &source(server), dest.parent().expect("a folder"), dest, &Streams::new(connections), &AtomicBool::new(false), &|_| {})
+        fetch_from(&server.url, dest, connections)
+    }
+
+    fn fetch_from(url: &str, dest: &Path, connections: usize) -> Result<PathBuf, Error> {
+        let source = Source { url: url.to_string(), authorization: None };
+        download(http::client(), &source, dest.parent().expect("a folder"), dest, &Streams::new(connections), &AtomicBool::new(false), &|_| {})
     }
 
     #[test]
@@ -1719,6 +1882,182 @@ mod tests {
         assert!(!dest.exists());
         assert_eq!(kept(&dest, &source(&server).url), 0);
         assert!(server.requests.lock().unwrap().is_empty());
+    }
+
+    /// A server that sends every request on to `target`, as a WebDAV server in front of a CDN
+    /// does; it counts its requests, and those that came with an account.
+    struct Front {
+        url: String,
+        requests: Arc<AtomicUsize>,
+        with_account: Arc<AtomicUsize>,
+    }
+
+    fn redirecting(target: &str) -> Front {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = listener.local_addr().expect("the port").port();
+        let (requests, with_account) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (target, seen, accounts) = (target.to_string(), requests.clone(), with_account.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                let (target, seen, accounts) = (target.clone(), seen.clone(), accounts.clone());
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().expect("a reader"));
+                    let mut stream = stream;
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let mut account = false;
+                        loop {
+                            let mut header = String::new();
+                            if reader.read_line(&mut header).unwrap_or(0) == 0 {
+                                return;
+                            }
+                            if header.trim_end().is_empty() {
+                                break;
+                            }
+                            account |= header.to_ascii_lowercase().starts_with("authorization:");
+                        }
+                        seen.fetch_add(1, Ordering::SeqCst);
+                        if account {
+                            accounts.fetch_add(1, Ordering::SeqCst);
+                        }
+                        if stream.write_all(format!("HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\n\r\n").as_bytes()).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        Front { url: format!("http://127.0.0.1:{port}/film.mkv"), requests, with_account }
+    }
+
+    #[test]
+    fn a_stream_keeps_the_address_the_server_sent_it_to() {
+        // Six chunks over two streams, from a server that redirects every request to another one:
+        // each stream asks the server once, and the other one for its chunks after that, without
+        // the account, which was the first server's.
+        let content = pattern(5 * CHUNK_SIZE as usize + 7);
+        let node = serve(content.clone(), true, None);
+        let front = redirecting(&node.url);
+        let scratch = Scratch::new("kept-address");
+        let dest = scratch.path("film.mkv");
+        let source = Source { url: front.url.clone(), authorization: Some("Basic abc".into()) };
+        download(http::client(), &source, &scratch.0, &dest, &Streams::new(2), &AtomicBool::new(false), &|_| {}).expect("the file");
+        assert_eq!(fs::read(&dest).unwrap(), content);
+        assert_eq!(front.requests.load(Ordering::SeqCst), 2, "one request to the server for each stream");
+        assert_eq!(front.with_account.load(Ordering::SeqCst), 2);
+        let requests = node.requests.lock().unwrap().clone();
+        assert_eq!(requests.len(), 6, "{requests:?}");
+        assert!(covers(&requests, content.len()), "every byte asked for: {requests:?}");
+        assert_eq!(node.with_account.load(Ordering::SeqCst), 0, "the account stays with the server it is for");
+    }
+
+    #[test]
+    fn an_address_that_stops_answering_is_given_up_for_the_servers_next() {
+        // The node answers 404 to the stream's second chunk (a link that ran out): the stream
+        // asks the server again, which sends it on, and the file comes; nothing is given up on.
+        let content = pattern(2 * CHUNK_SIZE as usize + 100_000);
+        let node = serve(content.clone(), true, None);
+        node.missing.store(1, Ordering::SeqCst);
+        let front = redirecting(&node.url);
+        let scratch = Scratch::new("lost-address");
+        let dest = scratch.path("film.mkv");
+        fetch_from(&front.url, &dest, 1).expect("the file");
+        assert_eq!(fs::read(&dest).unwrap(), content);
+        // The first chunk and the second chunk's new address; the node: three chunks and the 404.
+        assert_eq!(front.requests.load(Ordering::SeqCst), 2);
+        assert_eq!(node.requests.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_busy_node_is_asked_once_more_before_the_server_is() {
+        // 429 from the node, to a stream at its address or to one the server has just sent
+        // there: the node is asked again at once, and the server hears nothing of it.
+        let content = pattern(3 * CHUNK_SIZE as usize + 100_000);
+        for streams in [1, 2] {
+            let node = serve(content.clone(), true, None);
+            node.failures.store(1, Ordering::SeqCst);
+            let front = redirecting(&node.url);
+            let scratch = Scratch::new(&format!("busy-node-{streams}"));
+            let dest = scratch.path("film.mkv");
+            fetch_from(&front.url, &dest, streams).expect("the file");
+            assert_eq!(fs::read(&dest).unwrap(), content);
+            assert_eq!(front.requests.load(Ordering::SeqCst), streams, "one request to the server for each stream");
+            assert_eq!(node.requests.lock().unwrap().len(), 5, "four chunks and the 429");
+        }
+    }
+
+    #[test]
+    fn links_good_for_one_answer_send_every_chunk_by_the_server() {
+        // A server that redirects each request to a link of its own that answers once, and 403
+        // after that: three streams' worth of such refusals, and the engine stops asking there.
+        // The redirect stays within the origin, so the account goes along with every request.
+        let content = Arc::new(pattern(9 * CHUNK_SIZE as usize + 5));
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let url = format!("http://{}/film.mkv", listener.local_addr().expect("the port"));
+        let (issued, used) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(std::collections::HashSet::new())));
+        let (refused, strangers) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (served, links, refusals, unknown) = (content.clone(), issued.clone(), refused.clone(), strangers.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                let (served, issued, used, refusals, unknown) = (served.clone(), links.clone(), used.clone(), refusals.clone(), unknown.clone());
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().expect("a reader"));
+                    let mut stream = stream;
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let path = line.split(' ').nth(1).unwrap_or_default().to_string();
+                        let (mut range, mut account) = (None, false);
+                        loop {
+                            let mut header = String::new();
+                            if reader.read_line(&mut header).unwrap_or(0) == 0 {
+                                return;
+                            }
+                            let header = header.trim_end().to_ascii_lowercase();
+                            if header.is_empty() {
+                                break;
+                            }
+                            if let Some(value) = header.strip_prefix("range:") {
+                                range = parse_range(value.trim());
+                            }
+                            account |= header == "authorization: basic abc";
+                        }
+                        let (head, body): (String, &[u8]) = if !account {
+                            unknown.fetch_add(1, Ordering::SeqCst);
+                            ("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n".into(), b"")
+                        } else if path == "/film.mkv" {
+                            let link = issued.fetch_add(1, Ordering::SeqCst);
+                            (format!("HTTP/1.1 302 Found\r\nLocation: /once/{link}\r\nContent-Length: 0\r\n\r\n"), b"")
+                        } else if !used.lock().unwrap().insert(path) {
+                            refusals.fetch_add(1, Ordering::SeqCst);
+                            ("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".into(), b"")
+                        } else {
+                            let (start, end) = range.expect("a range");
+                            let end = end.min(served.len() - 1);
+                            (format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {}\r\n\r\n", served.len(), end - start + 1), &served[start..=end])
+                        };
+                        if stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(body)).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        let scratch = Scratch::new("links-once");
+        let dest = scratch.path("film.mkv");
+        let source = Source { url, authorization: Some("Basic abc".into()) };
+        download(http::client(), &source, &scratch.0, &dest, &Streams::new(1), &AtomicBool::new(false), &|_| {}).expect("the file");
+        assert_eq!(fs::read(&dest).unwrap(), *content);
+        assert_eq!(refused.load(Ordering::SeqCst), ADDRESSES_TRIED as usize, "asked where it was sent a few times, then no more");
+        assert_eq!(issued.load(Ordering::SeqCst), 10, "a link for each of the ten chunks");
+        assert_eq!(strangers.load(Ordering::SeqCst), 0, "the account goes along within the origin");
     }
 
     #[test]

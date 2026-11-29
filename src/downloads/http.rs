@@ -1,9 +1,9 @@
 //! The downloads' HTTP client: hyper on a tokio runtime of its own, speaking HTTP/2 where a server
-//! offers it (ALPN) and HTTP/1.1 elsewhere. The maintainer asked for HTTP/2 on 2026-10-16: PikPak's
-//! servers answer each range request only after a few hundred milliseconds, and over HTTP/1.1 every
-//! connection sits idle that long between chunks, so the server's congestion window shrinks and
-//! each chunk starts slowly again; over HTTP/2 the twelve streams share one connection that is
-//! never idle, which is how vget gets its speed. This is the one async corner of the app: the
+//! offers it (ALPN) and HTTP/1.1 elsewhere. The maintainer asked for HTTP/2 on 2026-10-16. (What
+//! was hoped of it for PikPak, connections that are never idle between chunks, it could not give:
+//! PikPak's files come from CDN nodes that speak HTTP/1.1 only. The streams now stay on warm
+//! connections another way, by asking again where the server sent them: `Location`, and
+//! transfer.rs's `fetch_range`.) This is the one async corner of the app: the
 //! runtime lives on two threads of its own, and callers block on it (`Http::block_on`), so the
 //! rest of the app keeps its threads and the Slint event loop (docs/architecture.md, Threads).
 //!
@@ -157,6 +157,23 @@ impl Body for FileBody {
     }
 }
 
+/// Where an answer came from, when the server sent the request elsewhere: the last address of
+/// the redirects (a CDN's signed link, say), and whether the account's credentials were still on
+/// the request that got there (they stay behind when the origin changes). A transfer asks there
+/// for the file's next bytes (transfer.rs, `fetch_range`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    pub address: Uri,
+    pub with_account: bool,
+}
+
+impl Location {
+    /// The host of the address, for the log.
+    pub fn host(&self) -> &str {
+        self.address.host().unwrap_or_default()
+    }
+}
+
 /// Why a request got no answer at all. What an answer says is for the caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
@@ -253,6 +270,11 @@ impl Http {
     /// credentials stay behind when the origin changes, and a redirect from https to http is
     /// refused (`downgrades`). The body is the caller's to read.
     pub async fn send(&self, request: Request<Full<Bytes>>) -> Result<Response<Incoming>, Failure> {
+        self.send_located(request).await.map(|(response, _)| response)
+    }
+
+    /// As `send`, with where the answer came from when the server redirected the request.
+    pub async fn send_located(&self, request: Request<Full<Bytes>>) -> Result<(Response<Incoming>, Option<Location>), Failure> {
         let (mut parts, body) = request.into_parts();
         let mut hops = 0;
         loop {
@@ -261,11 +283,12 @@ impl Http {
                 .await
                 .map_err(|_| Failure::Timeout)?
                 .map_err(|err| Failure::Connection(describe(&err)))?;
+            let reached = (hops > 0).then(|| Location { address: parts.uri.clone(), with_account: parts.headers.contains_key(AUTHORIZATION) });
             if !response.status().is_redirection() {
-                return Ok(response);
+                return Ok((response, reached));
             }
             let Some(location) = response.headers().get(LOCATION).and_then(|value| value.to_str().ok()) else {
-                return Ok(response);
+                return Ok((response, reached));
             };
             hops += 1;
             if hops > MOST_REDIRECTS {
@@ -412,17 +435,21 @@ mod tests {
         (port, server)
     }
 
-    fn get(http: &Http, url: &str) -> Response<Incoming> {
+    fn get(http: &Http, url: &str) -> (Response<Incoming>, Option<Location>) {
         let request = http.request(Method::GET, url).header(AUTHORIZATION, "Basic c2VjcmV0").body(Full::new(Bytes::new())).expect("a request");
-        http.block_on(http.send(request)).expect("an answer")
+        http.block_on(http.send_located(request)).expect("an answer")
     }
 
     #[test]
     fn a_redirect_to_another_origin_does_not_carry_the_account() {
         let (target, target_server) = answers(vec![("200 OK", String::new())]);
         let (first, first_server) = answers(vec![("302 Found", format!("Location: http://127.0.0.1:{target}/elsewhere\r\n"))]);
-        let response = get(client(), &format!("http://127.0.0.1:{first}/file"));
+        let (response, location) = get(client(), &format!("http://127.0.0.1:{first}/file"));
         assert_eq!(response.status(), StatusCode::OK);
+        // Where the answer came from, for whoever asks there again: without the account.
+        let location = location.expect("the address the request was sent on to");
+        assert_eq!(location.address.to_string(), format!("http://127.0.0.1:{target}/elsewhere"));
+        assert!(!location.with_account);
         let first_head = first_server.join().expect("the first server").remove(0);
         let target_head = target_server.join().expect("the target server").remove(0);
         assert!(first_head.contains("authorization: basic c2vjcmv0"), "{first_head}");
@@ -432,8 +459,11 @@ mod tests {
     #[test]
     fn a_redirect_within_the_origin_keeps_the_account() {
         let (port, server) = answers(vec![("302 Found", "Location: /moved\r\n".to_string()), ("200 OK", String::new())]);
-        let response = get(client(), &format!("http://127.0.0.1:{port}/file"));
+        let (response, location) = get(client(), &format!("http://127.0.0.1:{port}/file"));
         assert_eq!(response.status(), StatusCode::OK);
+        let location = location.expect("the address the request was sent on to");
+        assert_eq!(location.address.to_string(), format!("http://127.0.0.1:{port}/moved"));
+        assert!(location.with_account);
         let heads = server.join().expect("the server");
         assert!(heads[1].starts_with("get /moved ") && heads[1].contains("authorization: basic c2vjcmv0"), "{}", heads[1]);
     }

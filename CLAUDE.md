@@ -76,8 +76,12 @@ things fit together.
   2026-10-29: an update changes the hash, and the program asks again, the dialog saying it changed).
 - The Downloads page (`src/downloads/`, docs/downloads.md, the design's "FinchGram Desktop 下载"
   round, built in every theme) is a client over WebDAV, FTP, FTPS or SFTP (the last three since
-  0.6.0) whose WebDAV engine follows the maintainer's vget: 8 MB chunks over up to 12
-  connections, `.part` + `.part.json` for going on after a stop. It changes nothing on a server
+  0.6.0) whose WebDAV engine began as the maintainer's vget and keeps its numbers: 8 MB chunks over
+  up to 12 connections, `.part` + `.part.json` for going on after a stop. vget is where it came
+  from, not what it is held to (the maintainer's words of 2026-11-28: "vget只是参考而已，而不是金标准"):
+  since that day a stream asks again where the server redirected it, on the connection it has,
+  and not the server for every chunk as vget does; a change to the engine is measured against
+  the real server, in turns with what it replaces, before it stays (docs/downloads.md). It changes nothing on a server
   unless the user turns on "Allow changes" in that server's form (the design's ninth round,
   2026-10-24: delete, move, rename, upload, each on a click, a dialog before a delete; `allow_changes`
   in the database, off for every server until then).
@@ -88,8 +92,8 @@ things fit together.
   (`src/downloads/http.rs`) is hyper with HTTP/2 where a server offers it, on a tokio runtime of
   its own, the one async corner of the app: the maintainer required HTTP/2 on 2026-10-16, knowing
   the "no async runtime" line was a simplification from the first day, not a need. (PikPak itself
-  redirects every file request to a CDN that speaks HTTP/1.1 only; what its speed depends on is
-  the number of streams and the tail, docs/downloads.md.)
+  redirects every file request to a CDN that speaks HTTP/1.1 only, 185 ms from California; what
+  its speed depends on is connections that stay up to speed, docs/downloads.md.)
 - Voice input (`src/speech/`, docs/voice-input.md, built 2026-10-25 at the maintainer's word,
   "类似微信那样", opened to any vendor on 2026-10-26): a tool of the toolbox's AI category (not
   Telegram's, the maintainer's word), off until the user turns it on in its panel there
