@@ -60,10 +60,13 @@ things fit together.
   IOSurface that mpv draws into and Metal reads. No renderer to fall back to.
 - Slint is used as it is released: never forked, never patched, nothing of it changed (the
   maintainer's words of 2026-11-12: "你别fork slint，也别修slint，别改slint的任何东西"). What a Slint
-  version does badly waits for the Slint version that does it right. So 0.8.0 takes more memory
-  than 0.7.14 (Slint 1.18.1's Skia renderer copies every font file and every image it draws with,
-  about 300 MB with Chinese text and emoji on the screen, docs/skia.md), until the app moves to the
-  Slint that shares them with Skia ("内存问题等到slint发新版自然就解决了").
+  version does badly waits for the Slint version that does it right. So 0.8.0 to 0.8.3 took more
+  memory than 0.7.14 (Slint 1.18.1's Skia renderer copied every font file and every image it drew
+  with, about 300 MB with Chinese text and emoji on the screen), until the app moved to the Slint
+  that shares them with Skia ("内存问题等到slint发新版自然就解决了"): 1.19.1, in 0.9.0, at the
+  maintainer's word of 2026-11-29 ("那就干！"; docs/skia.md, The move to Slint 1.19). The Slint
+  language stays at the edition ui/ was written in (1.18, crates/finchgram-ui/build.rs): a newer
+  edition changes how pages are laid out, and is taken on purpose, with the pictures looked at.
 - The MCP server (`src/mcp/`, `src/telegram/tools.rs`, docs/mcp.md) is what sets FinchGram apart:
   AI assistants' apps work with the user's Telegram through the running app, over a Unix socket
   with `finchgram mcp` as the stdio bridge, inside the one TDLib session and without an async

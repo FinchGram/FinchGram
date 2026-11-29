@@ -16,7 +16,12 @@ fn main() {
     // its own. SAFETY: nothing else runs in this build script yet.
     unsafe { std::env::set_var("CARGO_PKG_NAME", "finchgram") };
 
+    // The edition is the Slint language as 1.18 reads it, which is what ui/ was written in.
+    // Edition 1.19 changes how a page is laid out (an element made by `if` or `for` counts
+    // toward its parent's size; a property that only some states set keeps its default in the
+    // others): a change to the pages, to be made on purpose and looked at, not with a version.
     let config = slint_build::CompilerConfiguration::new()
+        .with_edition((1, 18))
         .with_style("cupertino".into())
         .with_bundled_translations(lang)
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);

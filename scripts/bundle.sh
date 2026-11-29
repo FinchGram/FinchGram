@@ -47,8 +47,9 @@ cargo build --release --manifest-path "$ROOT/Cargo.toml" --bin "$BIN"
 # them twice, as v0.3.25 did when they were consts, and is not shipped.
 BYTES=$(stat -f %z "$ROOT/target/release/$BIN")
 # The binary was 92 MB at v0.4.22, 103 MB at v0.5.0, 128 MB at v0.7.9 and 150 MB at v0.7.14 (the
-# UI's three themes and each tool grow it), and 158 MB with Skia and wgpu in it (0.8.0,
-# docs/skia.md); the fonts in it twice (the v0.3.25 mistake, src/fonts.rs) would add 43 MB more.
+# UI's three themes and each tool grow it), 158 MB with Skia and wgpu in it (0.8.0,
+# docs/skia.md) and 144 MB with Slint 1.19 (0.9.0); the fonts in it twice (the v0.3.25 mistake,
+# src/fonts.rs) would add 43 MB more.
 # The limit, raised from 130 MB on 2026-11-01 when 0.7.9 left 2 MB under it and from 160 MB on
 # 2026-11-11 when Skia left 2 MB under that, leaves room to grow and still stops that:
 # 158 + 43 = 201 MB.

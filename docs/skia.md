@@ -2,8 +2,9 @@
 
 [中文](skia.zh-Hans.md)
 
-Status: built on 2026-11-11, released as 0.8.0 on 2026-11-12, with what it costs in memory for now
-("Memory" and "Decided", below). The maintainer's words on the 11th: "Slint 留下，FemtoVG 换成 Skia，OpenGL
+Status: built on 2026-11-11, released as 0.8.0 on 2026-11-12, with what it cost in memory then
+("Memory" and "Decided", below); since 0.9.0 (2026-11-29) on Slint 1.19.1 and Skia m157.2, which took
+that cost away ("The move to Slint 1.19"). The maintainer's words on the 11th: "Slint 留下，FemtoVG 换成 Skia，OpenGL
 的依赖逐项迁走" (Slint stays, FemtoVG gives way to Skia, what depends on OpenGL moves away piece by
 piece), and, once it was clear that mpv cannot leave OpenGL: the window and everything FinchGram draws
 itself go to Metal, and OpenGL stays only inside mpv, in a context of mpv's own. Skia built from source
@@ -12,8 +13,10 @@ was measured"); then the app was changed ("How it is built"). A first plan, of 2
 context with mpv; it was paused the next day, because it brought nothing and carried a risk (the two
 would have shared OpenGL's state). Over Metal the risk is gone and the window does leave OpenGL.
 
-The facts are those of the versions in Cargo.lock: Slint 1.18.1, skia-safe and skia-bindings 0.153.3,
-wgpu 30.0.1, and of mpv 0.41.0 (`vendor/mpv/build.sh`).
+The facts are those of the versions in Cargo.lock: Slint 1.19.1, skia-safe and skia-bindings 0.157.0
+(Skia m157.2), wgpu 30.0.1, and of mpv 0.41.0 (`vendor/mpv/build.sh`). What was found and measured in
+November 2026 was found with Slint 1.18.1 and Skia m153, and stands as it was written; what the newer
+versions changed is in "The move to Slint 1.19".
 
 ## Where OpenGL was, and what becomes of it
 
@@ -78,8 +81,8 @@ Measured on 2026-11-11 with two small programs (macOS 26.6.2, Apple M4 Max; Open
   colours are right and nothing is copied.
 - A texture with a swizzle cannot be a render target (Metal's validation: "Texture swizzling is not
   compatable with MTLTextureUsageRenderTarget"). It is made to be read only; towards wgpu its usage
-  still says `RENDER_ATTACHMENT`, which Slint asks for and never uses. This leans on what Slint 1.18.1
-  does. Should a later Slint draw into such a texture, the way out is one copy on the GPU into a
+  still says `RENDER_ATTACHMENT`, which Slint asks for and never uses. This leans on what Slint does
+  (1.18.1 and 1.19.1 alike: the video check passes with both). Should a later Slint draw into such a texture, the way out is one copy on the GPU into a
   texture of wgpu's own.
 
 ## What was measured
@@ -98,6 +101,10 @@ GitHub's runner (macos-latest, three cores; macOS 26.7.2, Xcode 26.6) did the sa
 seconds on 2026-11-12. Its package, 4.8 MB, is the release `skia-0.153.3-1`, which the app is built
 with. Its bindings differ from this machine's in 137 lines, all of them libc++'s own internal types as
 another Xcode names them; the app's tests and the video check pass against it.
+
+For Slint 1.19 the same was done again on 2026-11-29 with skia-bindings 0.157.0 (Skia m157.2): 50
+seconds on this Mac, 6 minutes 19 seconds on GitHub's runner, the release `skia-0.157.0-1` (4.8 MB),
+its bindings again 137 lines from this machine's.
 
 A Slint program of a few lines, built with the app's release profile: 10.1 MB with FemtoVG, 16.4 MB
 with Skia over Metal, 6.2 MB more.
@@ -212,9 +219,9 @@ process's footprint (the Memory column of Activity Monitor), on a Mac with 128 G
   releases, and builds Skia from downloaded sources when that fails. conventions.md allows neither.
   It takes the same archive from wherever `SKIA_BINARIES_URL` points, and its feature `no-compile`
   turns "the download failed, so build Skia" into an error.
-- `vendor/skia/build.sh` builds that archive. Pinned at its top: the commit of rust-skia that
-  skia-bindings 0.153.3 was published from (the archive is named by it), the commit of Skia that
-  commit pins, the features (those Slint's Skia renderer asks of skia-safe: `gl` and `metal`, beside
+- `vendor/skia/build.sh` builds that archive. Pinned at its top: the skia-bindings version of
+  Cargo.lock, the commit of rust-skia it was published from (the archive is named by it), the commit
+  of Skia that commit pins and its tag, the features (those Slint's Skia renderer asks of skia-safe: `gl` and `metal`, beside
   skia-safe's own defaults), the archive's name, and macOS 12.0. It lets skia-bindings' own build
   script do the work (`FORCE_SKIA_BUILD`, so nothing is downloaded from rust-skia;
   `BUILD_ARTIFACTSTAGINGDIRECTORY`, so the archive's contents are written out), through a crate of one
@@ -235,7 +242,10 @@ process's footprint (the Memory column of Activity Monitor), on a Mac with 128 G
   build that build.rs stops; nothing of it gets linked.)
 - A Slint upgrade that brings a new skia-safe brings a new vendor build first: the skia-bindings
   version in Cargo.lock, the pinned block of `vendor/skia/build.sh` with its `Cargo.lock`, and
-  `scripts/fetch-skia.sh` move together.
+  `scripts/fetch-skia.sh` move together. In both lock files, look at bindgen then (skia-bindings'
+  build script uses it): it takes syn 2 or 3 and prettyplease 0.2 or 0.3, and cargo may lock a pair
+  that does not compile together (bindgen 0.73.2 needs prettyplease 0.3.0 with syn 3;
+  `cargo update -p prettyplease` puts it right).
 
 ### The window
 
@@ -299,14 +309,77 @@ names may be a newer one than `wgpu_30`. One part stays: Skia cannot load a face
 first from a font collection on macOS (issues.skia.org/issues/310510989), so Slint builds that face
 anew, 12.6 MB for each further weight of PingFang.
 
+That release came (with skia-safe 0.157, not 0.156, and `wgpu_30` still), and the app took it: the
+next section.
+
+## The move to Slint 1.19
+
+Slint 1.19.0 came on 2026-11-16 and 1.19.1 on the 24th. The app moved to it on 2026-11-29, at the
+maintainer's word ("那就干！这还不干！"), and is 0.9.0 with it.
+
+- **What moved.** `slint` and `slint-build` to ~1.19; the feature `unstable-fontique-011` under its
+  new name, `unstable-fontique-012` (`src/fonts.rs`, the only Rust of the app that changed);
+  skia-bindings 0.157.0, with the vendor build above; the app's own resvg to 0.49, Slint's, so that
+  the build holds one; Rust 1.95, which Slint asks for. `wgpu_30` and `winit_030` are the same.
+- **The language stays as it was.** `ui/` is compiled at edition 1.18 (`with_edition((1, 18))`,
+  `crates/finchgram-ui/build.rs`). Edition 1.19 counts an element made by `if` or `for` toward its
+  parent's size, and lets a property that only some states set keep its default in the others:
+  that changes pages, and is to be taken on purpose, with the pictures looked at.
+- **Memory.** The window of "Memory", above, again: 63 MB at rest where there were 341; redrawing
+  with Latin text 270 to 430 MB (431), with Chinese 443 (537), with emoji 452 (730). Font files
+  and pixel buffers are Skia's to read where they are, not copied.
+- **What is drawn.** Every page of the picture test (1851 pictures) was drawn by Skia over Metal
+  before the move and after it, and the two compared in blocks of 8 by 8 pixels: but for the
+  page named below, no picture differs in more than 1.3% of its blocks, text edges for the most
+  part, and nothing moved. What did change on the screen:
+  - A rectangle without a fill casts no shadow any more. The tabs of the Live view that are not
+    chosen ask for a shadow and have no fill: 0.8 drew a faint grey box behind each of them, which
+    is gone.
+  - Discover, in the Live view, no longer has an empty stretch under its foot (72 px of it in
+    Workbench): the height of its row of category chips is worked out right.
+  - Italic is italic where the font has no italic face: Slint slants the upright one, as a browser
+    does. That is the quote of a reply to a deleted message in Workbench and Terminal (IBM Plex
+    Sans and JetBrains Mono are bundled upright only), and Chinese, Japanese, Korean and Arabic
+    text wherever Broadsheet asks for italic.
+  - Seventeen headings set `x` inside a vertical layout, to stand a little to the right. Slint 1.18
+    let the layout's own padding win wherever it had any at that side: the eleven in Workbench and
+    Broadsheet (menu headings, at the 6 px of the padding where `x` said 10) were never moved by
+    it. 1.19 applies `x`, and warns that such an element then runs past the layout's edge. So
+    those eleven lost their `x` and stay where every release has drawn them; the six in Terminal,
+    whose layouts have no padding at the side and whose `x` did apply, say the same with the
+    heading's own `padding-left`. The menus' pictures are what they were.
+- **Building.** Slint 1.19 puts each sub-component into a Rust module of its own. The generated
+  file is no smaller (1,193,845 lines and 107 MB, from 1,014,946 and 100 MB), but neither rustc nor
+  dsymutil meets it as one piece any more. A release build from nothing on an M4 Max with 128 GB:
+
+  | | Slint 1.18.1 | Slint 1.19.1 |
+  |---|---|---|
+  | The 730 crates that are not ours | 38 s | 41 s |
+  | The UI crate | 296 s; 25.4 GB at most | 148 s; 16.2 GB |
+  | The app's crate, thin LTO, the link | 292 s; 19.5 GB | 84 s; 14.3 GB |
+  | dsymutil, on one core | 1461 s | 260 s |
+  | In all | 34 min 50 s | 9 min |
+
+  With the UI crate's line tables left out as well (`[profile.release.package.finchgram-ui]
+  debug = false` in Cargo.toml: a line number in generated Rust leads to no file anybody has),
+  dsymutil takes 33 seconds, the link 10.9 GB at most, and the whole build under five minutes. A
+  crash report still names the component and the callback a frame of the UI is in; the app's own
+  frames and the libraries' keep their lines. What this means for GitHub's runner is in
+  docs/conventions.md.
+- **The app after it.** The executable is 144.2 MB (157.9 MB before). `scripts/bundle.sh` from start
+  to end on that Mac: 4 minutes 26 seconds, a bundle of 193 MB (32 minutes and 206 MB before). The
+  program of that bundle's build was started once in a home folder of its own, with no account: its
+  window came up, 103 MB with the login page showing, and Quit ended it within a second, with no
+  crash report. The 333 tests pass, and the video check (`cargo test video_frames -- --ignored`):
+  both videos, every frame in its order.
+
 ## Not checked yet
 
 - macOS 12, the oldest the app runs on.
-- How the app looks on a screen: Skia's pictures of the pages are drawn into a texture, a pixel to
-  a point, and nobody has seen the window itself. The maintainer looks at the installed app: text
-  in the three themes, light and dark, at the screen's own scale; the avatars' rounded corners,
-  shadows, the transparent title bar, the screenshot tool's overlays (their first frame, the
-  crosshair), video, the pop-out, scrolling a long chat.
+- How the app looks on a screen was the maintainer's to judge, in the installed 0.8.0, on 2026-11-12:
+  "升级了，现在中文字体好看多了，效果棒极了" (the Chinese text looks much better), "英文字体也非常棒" (the
+  Latin text too), and that the text had not looked like the design's before. So the look now rests
+  on Skia's text. What 1.19 changed on the screen (below) is theirs to look at in 0.9.0.
 - Hours of running, a display plugged in or taken away, sleep and waking.
 - Whether the app of today, covered by other windows, drops video frames as the test window did.
 

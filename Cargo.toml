@@ -2,7 +2,7 @@
 name = "finchgram"
 version = "0.8.3"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.95"
 description = "FinchGram — an open-source Telegram desktop client with superpowers"
 license = "GPL-3.0-only"
 repository = "https://github.com/FinchGram/FinchGram"
@@ -16,12 +16,12 @@ publish = false
 members = ["crates/finchgram-release-sign", "crates/finchgram-ui"]
 
 [workspace.dependencies]
-# ~1.18: minor upgrades are deliberate. The unstable-* features (the transparent title bar, the
+# ~1.19: minor upgrades are deliberate. The unstable-* features (the transparent title bar, the
 # bundled fonts, the video frame's texture: src/platform/, src/fonts.rs, src/player/) may change in
 # any minor release. Without Slint's default features: they bring its FemtoVG renderer, which draws
 # through OpenGL; each package names what it needs.
-slint = { version = "~1.18", default-features = false }
-slint-build = "~1.18"
+slint = { version = "~1.19", default-features = false }
+slint-build = "~1.19"
 
 [dependencies]
 finchgram-ui = { path = "crates/finchgram-ui" }
@@ -33,13 +33,13 @@ finchgram-ui = { path = "crates/finchgram-ui" }
 slint = { workspace = true, features = [
     "std", "backend-winit", "accessibility", "compat-1-2", "system-tray",
     "renderer-skia", "renderer-software",
-    "unstable-winit-030", "unstable-fontique-011", "unstable-wgpu-30",
+    "unstable-winit-030", "unstable-fontique-012", "unstable-wgpu-30",
 ] }
 # Skia itself is the archive vendor/skia/build.sh makes (scripts/fetch-skia.sh, build.rs). This
 # crate, which Slint's Skia renderer brings, would otherwise download rust-skia's own, or build Skia
 # from sources it downloads: no-compile forbids the second, and build.rs stops a build that was not
 # told where our archive is. The version is the one vendor/skia/build.sh is pinned for.
-skia-bindings = { version = "=0.153.3", features = ["no-compile"] }
+skia-bindings = { version = "=0.157.0", features = ["no-compile"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"                                      # settings file
@@ -113,7 +113,7 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
     "std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest",
     "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter",
 ] }
-resvg = { version = "0.48", default-features = false, features = ["text"] }   # also draws the screenshot tool's annotations into the picture
+resvg = { version = "0.49", default-features = false, features = ["text"] }   # also draws the screenshot tool's annotations into the picture
 # The Keychain, for the database's key (src/platform/macos.rs), and the code signature of a program
 # connecting to the MCP server (src/mcp/peer.rs); the same objc2 family.
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFData", "CFDictionary", "CFNumber", "CFString", "CFURL"] }
@@ -141,6 +141,14 @@ objc2-metal = { version = "0.3", default-features = false, features = ["std", "M
 # million lines compile faster and their build cache stays smaller; nobody steps through it.
 [profile.dev.package.finchgram-ui]
 debug = "line-tables-only"
+
+# The UI crate is Rust that Slint generates, a million lines of it: a line number there leads to
+# no file anybody has, and its line tables were 390 MB of the 610 MB that dsymutil works through
+# at the end of a release build: 260 seconds on one core with them, 33 without (measured
+# 2026-11-29, docs/skia.md). A crash report still names the component and the callback a frame
+# of the UI is in; the app's own frames and the libraries' keep their lines.
+[profile.release.package.finchgram-ui]
+debug = false
 
 [profile.release]
 strip = true

@@ -376,7 +376,6 @@ component ChannelLine inherits Rectangle {
             }
         }
         Text {
-            x: 22px;
             text: root.chat.members > 0
                 ? (root.chat.unread > 0 ? @tr("{n} subscriber" | "{n} subscribers" % root.chat.members) + " · " + Fmt.unread-posts(root.chat.unread)
                     : @tr("{n} subscriber" | "{n} subscribers" % root.chat.members))
@@ -714,7 +713,6 @@ export component WorkbenchSidebar inherits Rectangle {
                 padding: 6px;
                 Text {
                     height: 26px;
-                    x: 10px;
                     text: root.menu-chat.title.to-uppercase();
                     color: P.faint;
                     font-size: 11px;
@@ -837,7 +835,6 @@ export component WorkbenchSidebar inherits Rectangle {
                 padding: 6px;
                 Text {
                     height: 26px;
-                    x: 10px;
                     text: root.folder-name(root.folder-menu-index).to-uppercase();
                     color: P.faint;
                     font-size: 11px;
@@ -864,7 +861,6 @@ export component WorkbenchSidebar inherits Rectangle {
                 }
                 Text {
                     height: 26px;
-                    x: 10px;
                     text: @tr("Sort by").to-uppercase();
                     color: P.faint;
                     font-size: 11px;

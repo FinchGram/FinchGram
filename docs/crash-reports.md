@@ -21,9 +21,13 @@ Mac it happened on.
   `finchgram-<version>-macos-arm64.dSYM.zip` next to the app: the names and line tables of exactly
   that binary, the same UUID. `debug = "line-tables-only"` and `split-debuginfo = "packed"` in
   Cargo.toml put them into `finchgram.dSYM` at build time, and the binary stays stripped and as
-  small as before. The symbols weigh about 85 MB zipped (the line tables of 44 MB of code, with
-  what was inlined where) and add some five minutes to the build. With them a report from any later
-  version reads as function names with file and line.
+  small as before. The symbols weighed about 85 MB zipped (the line tables of 44 MB of code, with
+  what was inlined where) and added some five minutes to the build. With them a report from any later
+  version reads as function names with file and line. Since 0.9.0 the UI's own crate is left out of
+  the line tables (`[profile.release.package.finchgram-ui]` in Cargo.toml): it is Rust that Slint
+  generates, where a line leads to no file anybody has, and it was two thirds of the symbols. A
+  frame in it still reads as its name, which says the component and the callback; the app's own
+  frames and the libraries' read with file and line as before.
 
 ## Reading a report
 

@@ -15,8 +15,11 @@ FinchGram 崩溃时有什么可读，以及怎么读。维护者测的是装好�
 - **每个 release 的符号表。** 从 v0.5.2 起，release 里 app 旁边多一个 `finchgram-<version>-macos-arm64.dSYM.zip`：
   正是那个二进制的函数名和行号表，UUID 相同。Cargo.toml 里的 `debug = "line-tables-only"` 和
   `split-debuginfo = "packed"` 让它们在构建时进入 `finchgram.dSYM`，二进制本身照旧去符号、不变大。符号表压缩后
-  约 85 MB（44 MB 代码的行号表，连同哪里内联了什么），构建多花五分钟左右。有了它，之后任何版本的报告都能读成带
-  文件和行号的函数名。
+  曾经约 85 MB（44 MB 代码的行号表，连同哪里内联了什么），构建多花五分钟左右。有了它，之后任何版本的报告都能读成带
+  文件和行号的函数名。0.9.0 起界面自己的那个 crate 不进行号表（Cargo.toml 里的
+  `[profile.release.package.finchgram-ui]`）：它是 Slint 生成的 Rust，行号指向的文件谁手里都没有，而它占了
+  符号表的三分之二。它里面的帧仍然读得出名字，能看出是哪个组件、哪个回调；app 自己的帧和各个库的帧照旧带
+  文件和行号。
 
 ## 读一份报告
 

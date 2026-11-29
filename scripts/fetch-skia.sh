@@ -16,9 +16,9 @@ set -euo pipefail
 
 # ---- pinned version ---------------------------------------------------------------
 REPO="FinchGram/FinchGram"                  # this repository on GitHub
-RELEASE="skia-0.153.3-1"                    # release tag
-ASSET="skia-0.153.3-macos-arm64.tar.gz"     # asset name in that release
-SHA256="81f28a4a85be975e433f85aaefe9332373837c74ed9f9e8a5f5f8df555be202a"
+RELEASE="skia-0.157.0-1"                    # release tag
+ASSET="skia-0.157.0-macos-arm64.tar.gz"     # asset name in that release
+SHA256="f53080fd27fe6b0ba939647ebd46d8b12c27b77b6398d887bab2a2d2ada3e392"
 # -----------------------------------------------------------------------------------
 
 URL="https://github.com/$REPO/releases/download/$RELEASE/$ASSET"

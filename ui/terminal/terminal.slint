@@ -455,7 +455,7 @@ component Folders {
                 padding-bottom: 4px;
                 HorizontalLayout {
                     height: 24px;
-                    x: 12px;
+                    padding-left: 12px;
                     spacing: 5px;
                     T {
                         text: "──";
@@ -487,7 +487,7 @@ component Folders {
                 }
                 HorizontalLayout {
                     height: 24px;
-                    x: 12px;
+                    padding-left: 12px;
                     T {
                         text: @tr("Sort by");
                         color: P.faint;
@@ -760,11 +760,13 @@ component Side inherits Rectangle {
             mouse-drag-pan-enabled: false;
             VerticalLayout {
                 alignment: start;
-                if Chats.official-bots.length > 0: T {
+                if Chats.official-bots.length > 0: HorizontalLayout {
                     height: 26px;
-                    x: 16px;
-                    text: "── " + @tr("Official bots") + " ──";
-                    color: P.faint;
+                    padding-left: 16px;
+                    T {
+                        text: "── " + @tr("Official bots") + " ──";
+                        color: P.faint;
+                    }
                 }
                 for chat in Chats.official-bots: ChatLine {
                     chat: chat;
@@ -772,11 +774,13 @@ component Side inherits Rectangle {
                         root.show-menu(chat, 0, left, top);
                     }
                 }
-                if Chats.bots.length > 0: T {
+                if Chats.bots.length > 0: HorizontalLayout {
                     height: 26px;
-                    x: 16px;
-                    text: "── " + @tr("Other bots") + " ──";
-                    color: P.faint;
+                    padding-left: 16px;
+                    T {
+                        text: "── " + @tr("Other bots") + " ──";
+                        color: P.faint;
+                    }
                 }
                 for chat in Chats.bots: ChatLine {
                     chat: chat;
@@ -848,7 +852,7 @@ component Side inherits Rectangle {
                 padding-bottom: 4px;
                 HorizontalLayout {
                     height: 24px;
-                    x: 12px;
+                    padding-left: 12px;
                     spacing: 5px;
                     T {
                         text: "──";
@@ -1668,7 +1672,7 @@ component Pane inherits Rectangle {
                         padding-bottom: 4px;
                         HorizontalLayout {
                             height: 24px;
-                            x: 12px;
+                            padding-left: 12px;
                             spacing: 5px;
                             T {
                                 text: "──";

@@ -2,7 +2,7 @@ name: skia
 
 # Builds Skia (as pinned in vendor/skia/build.sh: its static libraries with the Rust bindings the
 # skia-bindings crate links, which Slint's Skia renderer draws the window through) on a clean
-# Apple-silicon runner. Pushing a tag such as skia-0.153.3-1 also publishes it as a release of this
+# Apple-silicon runner. Pushing a tag such as skia-0.157.0-1 also publishes it as a release of this
 # repository, which scripts/fetch-skia.sh pins by tag and SHA-256. A manual run only builds.
 # Every Action is pinned to a commit (its full SHA, the version beside it), never to a movable
 # tag or branch: what this builds ships inside the app (docs/conventions.md, Release first).

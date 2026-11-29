@@ -37,7 +37,7 @@ FINCHGRAM_API_ID=… FINCHGRAM_API_HASH=… cargo run
 `build.rs` 把 `vendor/tdlib/bin/finchgram-tdlib` 复制到编译出来的可执行文件旁边，所以 `cargo run`
 用的和打包后的 app 是完全同一个程序；它还从 `vendor/mpv/bin/` 链接 libmpv 并同样复制过去，`vendor/fonts/`
 里的字体编译进可执行文件。画窗口用的 Skia 从 `vendor/skia/bin/` 里的包链接。缺了任何一样，编译都会直接失败并
-说明原因。需要 Rust 1.92 或更新。
+说明原因。需要 Rust 1.95 或更新（Slint 1.19 的要求）。
 
 TDLib 的数据库和下载的文件在 `~/Library/Application Support/FinchGram/tdlib/`，设置在
 `~/Library/Application Support/FinchGram/settings.toml`。

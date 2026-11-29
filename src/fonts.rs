@@ -19,7 +19,7 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use slint::fontique_011::fontique::{self, FamilyId, GenericFamily};
+use slint::fontique_012::fontique::{self, FamilyId, GenericFamily};
 
 macro_rules! font {
     ($file:literal) => {
@@ -71,7 +71,7 @@ static FAMILIES: OnceLock<Families> = OnceLock::new();
 /// (after the backend is selected) and must run before the first text is laid out.
 pub fn register() {
     let families = {
-        let mut collection = slint::fontique_011::shared_collection();
+        let mut collection = slint::fontique_012::shared_collection();
         let mut register = |files: &[&'static [u8]]| -> Vec<FamilyId> {
             let mut families = Vec::new();
             for data in files {
@@ -129,7 +129,7 @@ pub fn system_chinese(on: bool) {
 
 fn apply(choice: &Choice) {
     let Some(families) = FAMILIES.get() else { return };
-    let mut collection = slint::fontique_011::shared_collection();
+    let mut collection = slint::fontique_012::shared_collection();
     // PingFang TC for Traditional Chinese, SC for the rest, each the other's fallback.
     let pingfang: Vec<FamilyId> = if choice.system_chinese {
         let names = if choice.language.contains("Hant") { ["PingFang TC", "PingFang SC"] } else { ["PingFang SC", "PingFang TC"] };

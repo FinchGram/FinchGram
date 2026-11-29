@@ -2,7 +2,8 @@
 
 [English](skia.md)
 
-状态：2026-11-11 做完，2026-11-12 随 0.8.0 发布，暂时带着它在内存上的代价（见下文"内存"和"已定"）。
+状态：2026-11-11 做完，2026-11-12 随 0.8.0 发布，当时带着它在内存上的代价（见下文"内存"和"已定"）；
+0.9.0（2026-11-29）起用 Slint 1.19.1 和 Skia m157.2，那份代价没有了（见"升到 Slint 1.19"）。
 维护者 11 日的话："Slint 留下，FemtoVG 换成 Skia，OpenGL 的依赖逐项迁走"；在弄清
 mpv 离不开 OpenGL 之后定下的目标是：窗口和 FinchGram 自己画的一切都走 Metal，OpenGL 只留在 mpv 内部，用 mpv
 自己的一个上下文。`vendor/skia/build.sh` 从源码构建 Skia、以及视频帧的整条路，都先在 app 之外试过（见下文
@@ -10,8 +11,9 @@ mpv 离不开 OpenGL 之后定下的目标是：窗口和 FinchGram 自己画的
 第二天就暂停了，因为它没有收益，还带着风险（两边会共用 OpenGL 的状态）。改走 Metal 之后这个风险不存在了，
 窗口也真的离开了 OpenGL。
 
-文中的事实以 Cargo.lock 里的版本为准：Slint 1.18.1、skia-safe 和 skia-bindings 0.153.3、wgpu 30.0.1，
-以及 mpv 0.41.0（`vendor/mpv/build.sh`）。
+文中的事实以 Cargo.lock 里的版本为准：Slint 1.19.1、skia-safe 和 skia-bindings 0.157.0（Skia m157.2）、
+wgpu 30.0.1，以及 mpv 0.41.0（`vendor/mpv/build.sh`）。2026 年 11 月查到和测到的东西是在 Slint 1.18.1 和
+Skia m153 上得到的，照原样留着；新版本改变了什么，见"升到 Slint 1.19"。
 
 ## OpenGL 原来用在哪里，各自怎么处理
 
@@ -69,7 +71,8 @@ mpv 离不开 OpenGL 之后定下的目标是：窗口和 FinchGram 自己画的
   （`swizzle`：红取蓝、蓝取红）：这样颜色就对了，而且不用拷贝。
 - 带 swizzle 的纹理不能做渲染目标（Metal 校验层的原话："Texture swizzling is not compatable with
   MTLTextureUsageRenderTarget"）。所以它按只读创建；对 wgpu 那一层，用途仍然写着 `RENDER_ATTACHMENT`，
-  这是 Slint 要求的，但它从不使用。这一点依赖 Slint 1.18.1 的现状。以后的 Slint 如果真要往这种纹理里画，
+  这是 Slint 要求的，但它从不使用。这一点依赖 Slint 的现状（1.18.1 和 1.19.1 都如此：视频检查在两个版本上
+  都通过）。以后的 Slint 如果真要往这种纹理里画，
   退路是在 GPU 上多拷一次，拷进一张 wgpu 自己的纹理。
 
 ## 实测结果
@@ -86,6 +89,9 @@ skia-bindings 在不许自己编译 Skia（`no-compile`）的设置下，从一�
 GitHub 的 runner（macos-latest，三核；macOS 26.7.2，Xcode 26.6）在 2026-11-12 做同样的事用了 6 分 21 秒。
 它出的包 4.8 MB，就是 `skia-0.153.3-1` 这个 release，app 用它构建。它的绑定和本机的差 137 行，全是 libc++
 自己的内部类型在另一个 Xcode 里的叫法；app 的测试和视频检查用它都通过。
+
+为了 Slint 1.19，2026-11-29 又用 skia-bindings 0.157.0（Skia m157.2）做了一遍：本机 50 秒，GitHub 的 runner
+6 分 19 秒，release 是 `skia-0.157.0-1`（4.8 MB），它的绑定和本机的同样差 137 行。
 
 一个只有几行的 Slint 程序，按 app 的发布配置编译：用 FemtoVG 是 10.1 MB，用 Skia + Metal 是 16.4 MB，
 多 6.2 MB。
@@ -179,8 +185,8 @@ app 之外的一个程序（`frame-check`，和 Skia 构建的中间文件放在
 - skia-bindings 的构建脚本会按自己的确切版本从 rust-skia 的 release 下载一个 Skia 的包，下载失败就下载源码来
   编译。conventions.md 两样都不允许。它也能从 `SKIA_BINARIES_URL` 指的任何地方取同样的包，而它的
   `no-compile` 功能把"下载失败就编译 Skia"变成错误。
-- `vendor/skia/build.sh` 构建的就是这个包。开头锁定的有：skia-bindings 0.153.3 发布时所在的 rust-skia commit
-  （包就是按它命名的）、那个 commit 锁定的 Skia commit、功能组合（Slint 的 Skia 渲染器向 skia-safe 要的
+- `vendor/skia/build.sh` 构建的就是这个包。开头锁定的有：Cargo.lock 里的 skia-bindings 版本、它发布时所在的
+  rust-skia commit（包就是按它命名的）、那个 commit 锁定的 Skia commit 及其 tag、功能组合（Slint 的 Skia 渲染器向 skia-safe 要的
   `gl` 和 `metal`，加上 skia-safe 自己的默认功能）、包的名字，以及 macOS 12.0。活儿交给 skia-bindings 自己的
   构建脚本去干（设 `FORCE_SKIA_BUILD`，就不会去下载 rust-skia 的包；设 `BUILD_ARTIFACTSTAGINGDIRECTORY`，
   它就把包的内容导出来），中间隔着一个只有一行依赖的 crate，它的 `Cargo.lock` 放在脚本旁边，锁定那个构建脚本
@@ -197,7 +203,10 @@ app 之外的一个程序（`frame-check`，和 Skia 构建的中间文件放在
   `vendor/skia/bin/` 时，`build.rs` 停下来并提示"先运行 scripts/fetch-skia.sh"。（没跑这个脚本时，
   skia-bindings 仍可能在这次被 build.rs 叫停的构建里去取 rust-skia 的包，但取来的东西不会被链接进去。）
 - 升级 Slint 如果带来新的 skia-safe，就要先重做一次 vendor 构建：Cargo.lock 里 skia-bindings 的版本、
-  `vendor/skia/build.sh` 开头的锁定块及其 `Cargo.lock`、`scripts/fetch-skia.sh` 要一起改。
+  `vendor/skia/build.sh` 开头的锁定块及其 `Cargo.lock`、`scripts/fetch-skia.sh` 要一起改。这时两个 lock 文件里
+  都要看一眼 bindgen（skia-bindings 的构建脚本用它）：它接受 syn 2 或 3、prettyplease 0.2 或 0.3，而 cargo
+  可能锁出一对编不到一起的版本（bindgen 0.73.2 需要 prettyplease 0.3.0 配 syn 3；`cargo update -p prettyplease`
+  就对了）。
 
 ### 窗口
 
@@ -250,12 +259,63 @@ Slint 自己已经改了：从 2026-10-26 起，它的主分支把字体文件�
 比 `wgpu_30` 新。有一块不会变：macOS 上 Skia 读不了字体合集里第一个以外的字重
 （issues.skia.org/issues/310510989），Slint 只能把那个字重重建一份，苹方每多用一个字重 12.6 MB。
 
+那一版后来发布了（带的是 skia-safe 0.157 而不是 0.156，`wgpu_30` 也没变），app 也升了上去：见下一节。
+
+## 升到 Slint 1.19
+
+Slint 1.19.0 是 2026-11-16 发布的，1.19.1 是 24 日。app 在 2026-11-29 按维护者的话（"那就干！这还不干！"）
+升了上去，这就是 0.9.0。
+
+- **动了什么。** `slint` 和 `slint-build` 到 ~1.19；`unstable-fontique-011` 这个功能改用它的新名字
+  `unstable-fontique-012`（`src/fonts.rs`，app 的 Rust 代码里唯一改动的地方）；skia-bindings 0.157.0，配上面说的
+  vendor 构建；app 自己用的 resvg 升到 0.49，和 Slint 的一致，这样构建里只有一份；Rust 1.95，Slint 要求的。
+  `wgpu_30` 和 `winit_030` 没变。
+- **语言保持原样。** `ui/` 按 1.18 这个 edition 编译（`crates/finchgram-ui/build.rs` 里的
+  `with_edition((1, 18))`）。1.19 的 edition 会把 `if`、`for` 生成的元素算进父元素的尺寸，也会让只在部分
+  state 里设置的属性在其余 state 里保持默认值：这是改页面，要专门去做，并且看过截图。
+- **内存。** 还是上面"内存"一节的那个窗口：静止时 63 MB，原来是 341；重绘拉丁文字时 270 到 430 MB（原来 431），
+  加中文 443（537），加表情 452（730）。字体文件和像素缓冲区由 Skia 就地读取，不再拷贝。
+- **画出来的东西。** 截图测试的每一页（1851 张）在升级前后都用 Skia + Metal 画了一遍，按 8×8 像素的小块
+  比较：除了下面点名的那一页，没有哪张图有超过 1.3% 的小块不同，差别主要在文字边缘，也没有东西挪了位置。
+  屏幕上确实变了的：
+  - 没有填充的矩形不再投影。直播里没选中的标签要了阴影却没有填充：0.8 在它们后面各画了一块淡灰色的底，
+    现在没有了。
+  - 直播的"发现"页底部不再有一段空白（Workbench 里是 72 像素）：分类标签那一行的高度算对了。
+  - 字体没有斜体字形的地方，斜体现在真的是斜的：Slint 把正体倾斜，和浏览器的做法一样。涉及的是
+    Workbench 和 Terminal 里"回复已删除消息"的引用（IBM Plex Sans 和 JetBrains Mono 只带了正体），以及
+    Broadsheet 里凡是要求斜体的中文、日文、韩文和阿拉伯文。
+  - 有十七个标题在纵向布局里设了 `x`，想往右挪一点。Slint 1.18 里只要布局在那一侧有 padding，就以 padding
+    为准：Workbench 和 Broadsheet 的十一个（菜单标题，一直在 padding 的 6 像素处，而 `x` 写的是 10）从来没被
+    它挪动过。1.19 让 `x` 生效，并且警告这样的元素会伸出布局的边。所以这十一个去掉了 `x`，留在历来各版本
+    画的位置；Terminal 的六个所在的布局那一侧没有 padding，`x` 原本是生效的，现在改用标题自己的
+    `padding-left` 表达同样的意思。菜单的截图和原来一样。
+- **构建。** Slint 1.19 把每个子组件放进各自的 Rust 模块。生成的文件并没有变小（1,193,845 行、107 MB，
+  原来是 1,014,946 行、100 MB），但 rustc 和 dsymutil 不用再把它当成一整块来处理。在 128 GB 内存的
+  M4 Max 上从零做一次 release 构建：
+
+  | | Slint 1.18.1 | Slint 1.19.1 |
+  |---|---|---|
+  | 不属于我们的 730 个 crate | 38 秒 | 41 秒 |
+  | 界面 crate | 296 秒；最多 25.4 GB | 148 秒；16.2 GB |
+  | app 自己的 crate、thin LTO、链接 | 292 秒；19.5 GB | 84 秒；14.3 GB |
+  | dsymutil，单核 | 1461 秒 | 260 秒 |
+  | 合计 | 34 分 50 秒 | 9 分钟 |
+
+  再把界面 crate 的行号表也去掉（Cargo.toml 里的 `[profile.release.package.finchgram-ui] debug = false`：
+  生成的 Rust 里的行号指向的文件谁手里都没有），dsymutil 只要 33 秒，链接最多占 10.9 GB，整个构建不到
+  五分钟。崩溃报告里界面的帧仍然能看到所在的组件和回调；app 自己的帧和各个库的帧照样有行号。这对
+  GitHub 的 runner 意味着什么，见 docs/conventions.md。
+- **升级后的 app。** 可执行文件 144.2 MB（原来 157.9 MB）。在那台 Mac 上 `scripts/bundle.sh` 从头到尾
+  4 分 26 秒，包是 193 MB（原来 32 分钟、206 MB）。用那次构建出的程序在一个单独的 home 目录里启动过一次，
+  没有账号：窗口出来了，停在登录页时占 103 MB，退出在一秒内结束，没有崩溃报告。333 个测试通过，视频检查
+  （`cargo test video_frames -- --ignored`）也通过：两段视频，每一帧都按顺序对上。
+
 ## 还没验证的
 
 - macOS 12，app 支持的最老版本。
-- app 在屏幕上是什么样：Skia 画的各页图片是画进纹理里的，一个点一个像素，窗口本身还没有人看过。由维护者在
-  安装好的 app 里看：三套主题浅色和深色下的文字（按屏幕自己的缩放）、头像的圆角、阴影、透明标题栏、
-  截图工具的覆盖层（第一帧、十字光标）、视频、弹出窗口、滚动很长的聊天。
+- app 在屏幕上是什么样，由维护者在安装好的 0.8.0 里看过，2026-11-12："升级了，现在中文字体好看多了，效果棒极了"，
+  "英文字体也非常棒"，并且说此前文字一直和设计稿不像。所以现在的观感是靠 Skia 画的文字撑着的。1.19 在屏幕上
+  改变了什么（见下文），等维护者在 0.9.0 里看。
 - 连续运行几小时、插拔显示器、休眠和唤醒。
 - 现在的 app 被别的窗口盖住时，是否也像测试窗口那样丢视频帧。
 

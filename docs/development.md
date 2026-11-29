@@ -44,7 +44,7 @@ FINCHGRAM_API_ID=… FINCHGRAM_API_HASH=… cargo run
 uses exactly the same program as the packaged app; it links libmpv from `vendor/mpv/bin/` and copies it
 there too, and the fonts in `vendor/fonts/` are compiled into the executable. Skia, which draws the
 window, is linked from the archive in `vendor/skia/bin/`. Without any of them the build fails with a
-message saying so. Rust 1.92 or newer.
+message saying so. Rust 1.95 or newer (Slint 1.19 asks for it).
 
 TDLib's database and downloaded files are in `~/Library/Application Support/FinchGram/tdlib/`, the
 settings in `~/Library/Application Support/FinchGram/settings.toml`.

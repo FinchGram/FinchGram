@@ -124,10 +124,18 @@ As in Coova Studio.
   while the build's bundle is kept (a day). Rulesets let only the maintainer (the repository's
   admins) create, update or delete branches and tags, so that no other actor can put a workflow
   of its own where the keys are. `check.yml` runs on the same free runner.
-- A release takes about an hour on the free 3-core runner (53 to 95 minutes in October 2026), so
-  the maintainer starts one before the night. From 2026-10-26 to 2026-11-01 the build job ran on
-  a Blacksmith runner (an Apple M4 with 6 cores, paid by the minute): 22 minutes, but about $1.80
-  a release once its free minutes were used, and the maintainer dropped it for the cost.
+- A release took one to three and a half hours on the free runner (3 cores, 7 GB of memory): 53
+  to 95 minutes in October 2026, up to 3 hours 39 minutes in November, and once the runner ended
+  the build after an hour (the first try of v0.8.3); so the maintainer starts one before the
+  night. Why it took so long was measured on 2026-11-29 (docs/skia.md, The move to Slint 1.19): the
+  UI is a million lines of generated Rust in one crate, and with Slint 1.18 rustc held 25 GB while
+  it compiled that crate and 19.5 GB in the link, on a runner with 7, after which dsymutil worked
+  for 24 minutes on one core. More cores would have changed nothing; memory, everything. Since
+  0.9.0 (Slint 1.19, and no line tables for the UI crate) the build holds 16 GB at most, and takes
+  under five minutes on a Mac with memory to spare, where it took 35. The free runner still has
+  less memory than the build wants. From 2026-10-26 to 2026-11-01 the build job ran on a Blacksmith
+  runner (an Apple M4 with 6 cores and 24 GB, paid by the minute): 22 minutes, but about $1.80 a
+  release once its free minutes were used, and the maintainer dropped it for the cost.
 - Artifacts count against the organization's Actions storage, 0.5 GB a month on GitHub's Free plan,
   measured by the hour (on 2026-10-26 a week of release copies, 4.2 GB, had used 90% of a month's):
   a release keeps no artifact (its files are on its release page), the bundle the build job hands
