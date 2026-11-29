@@ -18,20 +18,21 @@ set -euo pipefail
 
 # ---- pinned versions ------------------------------------------------------------------
 # The skia-bindings crate of the app's Cargo.lock, which Slint's Skia renderer asks for.
-SKIA_BINDINGS_VERSION="0.153.3"
+SKIA_BINDINGS_VERSION="0.157.0"
 # The commit of rust-skia that version was published from (.cargo_vcs_info.json in the crate): the
 # archive is named by it, and the crate looks for exactly that name.
 RUST_SKIA_GIT="https://github.com/rust-skia/rust-skia.git"
-RUST_SKIA_COMMIT="b7f043e0b1e2a850e702245de811f01df1f6b0ff" # 2026-09-04
-# Skia itself: the submodule that commit pins, rust-skia's fork of Skia at its tag m153-0.101.2.
-# Skia's own third-party code (expat, libjpeg-turbo, libpng, zlib, wuffs) comes at the commits its
-# DEPS file pins.
-SKIA_COMMIT="61e7ca4e99062cdd0ab69445d5963fb3365778f6"
+RUST_SKIA_COMMIT="30669978c3f39a73e8a7ac74eead8d414eb1891d" # 2026-11-03
+# Skia itself: the submodule that commit pins, rust-skia's fork of Skia at the tag below (the
+# crate's own `package.metadata.skia`). Skia's own third-party code (expat, libjpeg-turbo, libpng,
+# zlib, wuffs) comes at the commits its DEPS file pins.
+SKIA_COMMIT="6a8fe80eadfac737c12e64229a1b9530bc78f3d1"
+SKIA_TAG="m157.2"
 # What Slint's Skia renderer asks of skia-safe on macOS, beside skia-safe's defaults (pdf, jpeg).
 FEATURES='"gl", "metal"'
 # The name those features, that commit and the target give the archive. The app's build asks for
 # skia-binaries-<this>.tar.gz, so a build that comes out under another name is of no use: checked.
-KEY="b7f043e0b1e2a850e702-aarch64-apple-darwin-ganesh-gl-jpegd-jpege-metal-pdf"
+KEY="30669978c3f39a73e8a7-aarch64-apple-darwin-ganesh-gl-jpegd-jpege-metal-pdf"
 
 MACOS_MIN="12.0" # oldest macOS the libraries run on; keep in sync with the app's LSMinimumSystemVersion
 ARCH="arm64"
@@ -176,7 +177,7 @@ $ARCHIVE: Skia as static libraries, with the Rust bindings of skia-bindings $SKI
 built $(date -u +%Y-%m-%dT%H:%M:%SZ) on macOS $(sw_vers -productVersion), $(xcodebuild -version 2>/dev/null | head -1 | tr -d '\n'), $(clang --version | head -1), $(rustc --version)
 
 statically linked:
-  Skia           git $SKIA_COMMIT (rust-skia's fork, m153-0.101.2), BSD-3-Clause (LICENSE-Skia.txt)
+  Skia           git $SKIA_COMMIT (rust-skia's fork, $SKIA_TAG), BSD-3-Clause (LICENSE-Skia.txt)
   expat          $(git -C "$SKIA/third_party/externals/expat" rev-parse HEAD), MIT (LICENSE-expat.txt)
   libjpeg-turbo  $(git -C "$SKIA/third_party/externals/libjpeg-turbo" rev-parse HEAD), IJG and BSD-3-Clause (LICENSE-libjpeg-turbo.txt)
   libpng         $(git -C "$SKIA/third_party/externals/libpng" rev-parse HEAD), libpng licence (LICENSE-libpng.txt)
