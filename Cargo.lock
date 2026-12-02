@@ -1660,7 +1660,7 @@ dependencies = [
 
 [[package]]
 name = "finchgram"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "base64",
  "block2 0.6.2",
