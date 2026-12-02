@@ -564,7 +564,8 @@ fn person(member: &api::ChatMember) -> Option<Person> {
     let MessageSender::User { user_id } = member.member_id else { return None };
     let (owner, admin, title) = match &member.status {
         ChatMemberStatus::Creator => (true, false, String::new()),
-        ChatMemberStatus::Administrator { custom_title, .. } => (false, true, custom_title.clone()),
+        // An administrator's title is their tag in the group.
+        ChatMemberStatus::Administrator { .. } => (false, true, member.tag.clone()),
         _ => (false, false, String::new()),
     };
     Some(Person { user_id, owner, admin, title })

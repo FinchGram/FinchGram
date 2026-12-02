@@ -584,9 +584,11 @@ fn user_of(member: &ChatMember) -> i64 {
     }
 }
 
+/// The title of an administrator, or of the owner: their tag in the group (chatMember's `tag`),
+/// "" for none.
 fn title_of(member: &ChatMember) -> String {
     match &member.status {
-        ChatMemberStatus::Administrator { custom_title, .. } => custom_title.clone(),
+        ChatMemberStatus::Creator | ChatMemberStatus::Administrator { .. } => member.tag.clone(),
         _ => String::new(),
     }
 }
@@ -996,7 +998,8 @@ fn refresh() {
             });
             manage.set_rights_error(error("rights"));
             manage.set_custom_title(state.custom_title.clone().into());
-            manage.set_title_editable(editable);
+            // A title is a tag, and only the members of a group have tags: not a channel's.
+            manage.set_title_editable(editable && group);
             let list: &[&str] = if group { &GROUP_RIGHTS } else { &CHANNEL_RIGHTS };
             let rights: Vec<ManageToggle> = list
                 .iter()
@@ -1529,7 +1532,7 @@ fn add_member(user_id: i64) {
             let mut state = state.borrow_mut();
             if !state.members.iter().any(|member| user_of(member) == user_id) {
                 let me = store::with(|store| store.my_id).unwrap_or(0);
-                state.members.push(ChatMember { member_id: MessageSender::User { user_id }, inviter_user_id: me, status: ChatMemberStatus::Member });
+                state.members.push(ChatMember { member_id: MessageSender::User { user_id }, tag: String::new(), inviter_user_id: me, status: ChatMemberStatus::Member });
                 state.member_count += 1;
             }
             state.candidate_ids.retain(|id| *id != user_id);
@@ -1587,9 +1590,12 @@ fn set_status(section: &'static str, user_id: i64, status: ChatMemberStatus, sta
     });
 }
 
-fn admin_status(custom_title: &str, rights: &AdministratorRights) -> (ChatMemberStatus, Value) {
-    let status = ChatMemberStatus::Administrator { custom_title: custom_title.to_string(), can_be_edited: true, rights: rights.clone() };
-    let value = json!({ "@type": "chatMemberStatusAdministrator", "custom_title": custom_title, "can_be_edited": true, "rights": rights.to_json() });
+/// An administrator with these rights, as the page keeps it and as Telegram is told. Their title
+/// is no part of it: it is their tag in the group, which a change of rights leaves as it is
+/// (edit_title).
+fn admin_status(rights: &AdministratorRights) -> (ChatMemberStatus, Value) {
+    let status = ChatMemberStatus::Administrator { can_be_edited: true, rights: rights.clone() };
+    let value = json!({ "@type": "chatMemberStatusAdministrator", "can_be_edited": true, "rights": rights.to_json() });
     (status, value)
 }
 
@@ -1610,7 +1616,7 @@ fn promote(user_id: i64) {
     } else {
         rights.can_post_messages = true;
     }
-    let (status, value) = admin_status("", &rights);
+    let (status, value) = admin_status(&rights);
     set_status("members", user_id, status, value, move || {
         STATE.with(|state| {
             let mut state = state.borrow_mut();
@@ -1619,18 +1625,20 @@ fn promote(user_id: i64) {
                 member.inviter_user_id = me;
             }
             state.who = Some(user_id);
-            state.custom_title.clear();
+            // A tag they had as a member is their title now.
+            state.custom_title = state.members.iter().find(|member| user_of(member) == user_id).map(title_of).unwrap_or_default();
             state.page = Page::Rights;
         });
     });
 }
 
-fn current_rights(user_id: i64) -> Option<(String, AdministratorRights)> {
+/// The rights of an administrator on the page; none for anyone else.
+fn current_rights(user_id: i64) -> Option<AdministratorRights> {
     STATE.with(|state| {
         let state = state.borrow();
         let member = state.members.iter().find(|member| user_of(member) == user_id)?;
         match &member.status {
-            ChatMemberStatus::Administrator { custom_title, rights, .. } => Some((custom_title.clone(), rights.clone())),
+            ChatMemberStatus::Administrator { rights, .. } => Some(rights.clone()),
             _ => None,
         }
     })
@@ -1638,7 +1646,7 @@ fn current_rights(user_id: i64) -> Option<(String, AdministratorRights)> {
 
 fn toggle_right(right: &str) {
     let Some(user_id) = STATE.with(|state| state.borrow().who) else { return };
-    let Some((custom_title, mut rights)) = current_rights(user_id) else { return };
+    let Some(mut rights) = current_rights(user_id) else { return };
     let (editable, mine) = STATE.with(|state| {
         let state = state.borrow();
         let member = state.members.iter().find(|member| user_of(member) == user_id);
@@ -1673,27 +1681,44 @@ fn toggle_right(right: &str) {
     }
     let on = !right_on(&rights, right);
     set_right(&mut rights, right, on);
-    let custom = STATE.with(|state| state.borrow().custom_title.clone());
-    let title = if custom.is_empty() { custom_title } else { custom };
-    let (status, value) = admin_status(&title, &rights);
+    let (status, value) = admin_status(&rights);
     set_status("rights", user_id, status, value, || {});
 }
 
-/// The title typed: saved a moment after the last keystroke, with the rights as they are.
+/// The title typed: saved a moment after the last keystroke.
 fn edit_title(text: String) {
     let text: String = text.chars().take(16).collect();
     STATE.with(|state| state.borrow_mut().custom_title = text);
     let slot = super::context();
     TITLE_TIMER.with(|timer| {
-        timer.start(TimerMode::SingleShot, TITLE_AFTER, move || {
-            super::in_context(slot, || {
-                let Some(user_id) = STATE.with(|state| state.borrow().who) else { return };
-                let Some((_, rights)) = current_rights(user_id) else { return };
-                let title = STATE.with(|state| state.borrow().custom_title.clone());
-                let (status, value) = admin_status(&title, &rights);
-                set_status("rights", user_id, status, value, || {});
-            });
+        timer.start(TimerMode::SingleShot, TITLE_AFTER, move || super::in_context(slot, save_title));
+    });
+}
+
+/// The title as typed goes to Telegram. An administrator's title is their tag in the group
+/// (setChatMemberTag): no part of their rights, which is why it is not sent with them, and
+/// Telegram's to refuse to whoever may not change others' tags.
+fn save_title() {
+    let Some((user_id, title)) = STATE.with(|state| {
+        let state = state.borrow();
+        Some((state.who?, state.custom_title.clone()))
+    }) else {
+        return;
+    };
+    if current_rights(user_id).is_none() {
+        return;
+    }
+    let request = json!({ "@type": "setChatMemberTag", "chat_id": chat_id(), "user_id": user_id, "tag": title });
+    ask("rights", request, move |_| {
+        STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            if let Some(member) = state.members.iter_mut().find(|member| user_of(member) == user_id) {
+                member.tag = title;
+            }
+            // Nothing else on the page says a title was taken: a refusal still shown goes.
+            state.errors.remove("rights");
         });
+        refresh();
     });
 }
 
@@ -2023,8 +2048,45 @@ mod tests {
         set_right(&mut rights, "stories", false);
         assert!(!right_on(&rights, "stories"));
         set_right(&mut rights, "promote", true);
-        assert!(may(&ChatMemberStatus::Administrator { custom_title: String::new(), can_be_edited: true, rights }, "promote"));
+        assert!(may(&ChatMemberStatus::Administrator { can_be_edited: true, rights }, "promote"));
         assert!(may(&ChatMemberStatus::Creator, "anything"));
         assert!(!may(&ChatMemberStatus::Member, "info"));
+    }
+
+    /// TDLib 1.8.67: the title is the member's tag, beside the status and not in it.
+    #[test]
+    fn an_administrators_title_is_their_tag() {
+        let member = |status: &str, tag: &str| -> ChatMember {
+            serde_json::from_value(json!({
+                "@type": "chatMember", "member_id": { "@type": "messageSenderUser", "user_id": 5 }, "tag": tag, "inviter_user_id": 1,
+                "joined_chat_date": 1_790_000_000,
+                "status": { "@type": status, "can_be_edited": true, "rights": { "@type": "chatAdministratorRights", "can_manage_chat": true } },
+            }))
+            .expect("a member")
+        };
+        assert_eq!(title_of(&member("chatMemberStatusAdministrator", "Keycap advisor")), "Keycap advisor");
+        assert_eq!(title_of(&member("chatMemberStatusAdministrator", "")), "");
+        assert_eq!(title_of(&member("chatMemberStatusCreator", "Founder")), "Founder");
+        assert_eq!(title_of(&member("chatMemberStatusMember", "regular")), "", "a member's tag is no title");
+    }
+
+    /// A change of rights sends every right back, the ones the page has no switch for as well
+    /// (they would be taken away otherwise), and no title: that is the tag's own request.
+    #[test]
+    fn a_change_of_rights_keeps_the_rights_the_page_does_not_show() {
+        let mut rights: AdministratorRights = serde_json::from_value(json!({
+            "@type": "chatAdministratorRights", "can_manage_chat": true, "can_delete_messages": true,
+            "can_manage_direct_messages": true, "can_manage_tags": true, "can_send_welcome_messages": true,
+        }))
+        .expect("rights");
+        set_right(&mut rights, "pin", true);
+        let (status, sent) = admin_status(&rights);
+        assert!(matches!(status, ChatMemberStatus::Administrator { can_be_edited: true, .. }));
+        assert_eq!(sent["@type"], "chatMemberStatusAdministrator");
+        for right in ["can_manage_chat", "can_delete_messages", "can_pin_messages", "can_manage_direct_messages", "can_manage_tags", "can_send_welcome_messages"] {
+            assert_eq!(sent["rights"][right], true, "{right}");
+        }
+        assert_eq!(sent["rights"]["can_change_info"], false);
+        assert!(sent.get("custom_title").is_none());
     }
 }

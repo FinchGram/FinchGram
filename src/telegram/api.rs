@@ -139,12 +139,14 @@ pub enum Update {
     },
     #[serde(rename = "updateMessageIsPinned")]
     MessageIsPinned { chat_id: i64, message_id: i64, is_pinned: bool },
-    /// The message whose keyboard the chat shows under the composer (a bot's), or none.
+    /// The message whose keyboard the chat shows under the composer (a bot's), or none. The
+    /// update carries the message itself, where the chat names only its id.
     #[serde(rename = "updateChatReplyMarkup")]
     ChatReplyMarkup {
         chat_id: i64,
-        /// The message whose keyboard the chat now shows; 0 for none.
-        reply_markup_message_id: i64,
+        /// The message whose keyboard the chat now shows; none when it shows no keyboard.
+        #[serde(default)]
+        reply_markup_message: Option<Box<Message>>,
     },
     #[serde(rename = "updateChatHasProtectedContent")]
     ChatHasProtectedContent { chat_id: i64, has_protected_content: bool },
@@ -533,6 +535,11 @@ pub struct ChatInviteLinks {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChatMember {
     pub member_id: MessageSender,
+    /// Their tag in the group: for an administrator the title shown beside their name, "" for
+    /// the plain "admin". It is the member's, not the status's: changed with setChatMemberTag,
+    /// and kept when their rights change (manage.rs).
+    #[serde(default)]
+    pub tag: String,
     /// Who brought them in; for an administrator, who made them one. 0 when unknown.
     #[serde(default)]
     pub inviter_user_id: i64,
@@ -555,9 +562,6 @@ pub enum ChatMemberStatus {
     Creator,
     #[serde(rename = "chatMemberStatusAdministrator")]
     Administrator {
-        /// Shown beside their name in the group; "" for the plain "admin".
-        #[serde(default)]
-        custom_title: String,
         /// We may change their rights or dismiss them.
         #[serde(default)]
         can_be_edited: bool,
@@ -605,6 +609,14 @@ pub struct AdministratorRights {
     pub can_edit_stories: bool,
     #[serde(default)]
     pub can_delete_stories: bool,
+    /// Answering a channel's direct messages.
+    #[serde(default)]
+    pub can_manage_direct_messages: bool,
+    /// Changing other members' tags, an administrator's title among them (setChatMemberTag).
+    #[serde(default)]
+    pub can_manage_tags: bool,
+    #[serde(default)]
+    pub can_send_welcome_messages: bool,
     #[serde(default)]
     pub is_anonymous: bool,
 }
@@ -627,6 +639,9 @@ impl AdministratorRights {
             "can_post_stories": self.can_post_stories,
             "can_edit_stories": self.can_edit_stories,
             "can_delete_stories": self.can_delete_stories,
+            "can_manage_direct_messages": self.can_manage_direct_messages,
+            "can_manage_tags": self.can_manage_tags,
+            "can_send_welcome_messages": self.can_send_welcome_messages,
             "is_anonymous": self.is_anonymous,
         })
     }
@@ -1210,8 +1225,14 @@ pub enum ReplyMarkup {
         resize_keyboard: bool,
         #[serde(default)]
         one_time: bool,
+        /// The keyboard shows by itself. False on the chat's keyboard once it was used up (a
+        /// one-time keyboard after deleteChatReplyMarkup): it stays folded behind its icon.
         #[serde(default)]
         is_personal: bool,
+        /// What a key sends goes as a reply to the message the keyboard is on, in a chat of two
+        /// as well (in a group it always does, bots.rs).
+        #[serde(default)]
+        force_reply: bool,
         #[serde(default)]
         input_field_placeholder: String,
     },
@@ -2527,6 +2548,26 @@ mod tests {
         assert_eq!((sticker.width, sticker.height, sticker.emoji.as_str(), sticker.format), (512, 512, "😀", StickerFormat::Tgs));
         assert_eq!(sticker.thumbnail.map(|thumbnail| (thumbnail.format, thumbnail.file.id)), Some((ThumbnailFormat::Webp, 10)));
         assert_eq!(sticker.sticker.id, 11);
+    }
+
+    /// TDLib 1.8.67 sends the message with the keyboard, not its id; and leaves the field out
+    /// when the chat shows no keyboard any more.
+    #[test]
+    fn a_chats_keyboard_comes_with_its_message_and_goes_without_one() {
+        let update: Update = serde_json::from_str(
+            r#"{"@type":"updateChatReplyMarkup","chat_id":-1001234567890,"reply_markup_message":{"@type":"message","id":7340032,"sender_id":{"@type":"messageSenderUser","user_id":99},"chat_id":-1001234567890,"is_outgoing":false,"date":1790000000,"edit_date":0,"content":{"@type":"messageText","text":{"@type":"formattedText","text":"What are you looking for?","entities":[]}},"reply_markup":{"@type":"replyMarkupShowKeyboard","rows":[[{"@type":"keyboardButton","text":"Search","icon_custom_emoji_id":"0","style":{"@type":"buttonStyleDefault"},"type":{"@type":"keyboardButtonTypeText"}},{"@type":"keyboardButton","text":"Rules","icon_custom_emoji_id":"0","style":{"@type":"buttonStylePrimary"},"type":{"@type":"keyboardButtonTypeText"}}]],"is_persistent":true,"resize_keyboard":true,"one_time":false,"is_personal":true,"force_reply":false,"input_field_placeholder":""}}}"#,
+        )
+        .unwrap();
+        let Update::ChatReplyMarkup { chat_id: -1_001_234_567_890, reply_markup_message: Some(message) } = update else { panic!("not a keyboard") };
+        assert_eq!(message.id, 7_340_032);
+        let Some(ReplyMarkup::ShowKeyboard { rows, is_personal: true, one_time: false, force_reply: false, .. }) = &message.reply_markup else {
+            panic!("no keyboard on the message")
+        };
+        assert_eq!(rows[0].iter().map(|key| key.text.as_str()).collect::<Vec<_>>(), ["Search", "Rules"]);
+        assert!(rows[0].iter().all(|key| key.kind == KeyboardButtonType::Text));
+
+        let update: Update = serde_json::from_str(r#"{"@type":"updateChatReplyMarkup","chat_id":-1001234567890}"#).unwrap();
+        assert!(matches!(update, Update::ChatReplyMarkup { chat_id: -1_001_234_567_890, reply_markup_message: None }));
     }
 
     #[test]

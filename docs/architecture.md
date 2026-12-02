@@ -299,18 +299,25 @@ profile are pages the three share (`ui/pages/`), in the theme's colours, type an
   "@bot words" into this chat or one picked from the forward picker; copy copies; a user button
   opens their chat. The buttons follow the message's edits (updateMessageEdited carries the new
   markup) and go when it loses them. A bot's keyboard (replyMarkupShowKeyboard) sits above the
-  composer, folded away with the keyboard button or after one use when the bot asked for that, and
-  goes when the bot takes it back (updateChatReplyMarkup); its keys send their words, the one for
-  the phone number asks first and sends a contact card, a location, a poll or a chat to choose are
-  said to be beyond FinchGram yet, as paying is. "/" alone or "/words" in the composer (Terminal:
-  on its command line, among its own commands) offers the commands of the chat's bot, or of the
-  bots in the group (botInfo from getUserFullInfo, the groups' full info), and a bot's menu
-  button stands left of the composer's tools: its web app, or its commands. A chat's newest pinned
-  message (getChatPinnedMessage, asked again at updateMessageIsPinned) is a bar under the header
-  that goes to it. A chat that protects its content (has_protected_content: no forwarding, no
-  saving, and Telegram's apps keep it out of screenshots) is kept out of screen captures while it
-  is in front: the window's sharing type is set to none (`platform::set_window_capturable`), so
-  that screenshots and screen recordings show it blank, as macOS does for such windows.
+  composer, in a group as in a chat with the bot. Which message's keyboard a chat shows is TDLib's
+  to say: the chat names it when it opens, and every change after comes with the message itself
+  (updateChatReplyMarkup), a keyboard TDLib finds while the chat's messages load as well as one a
+  bot sends now, or none when the bot takes it back. It is folded away with the keyboard button,
+  or after one use when the bot asked for that (deleteChatReplyMarkup, after which TDLib hands it
+  back as used and it stays folded at the next start too). Its keys send their words, in a group as
+  a reply to the message the keyboard is on, as Telegram's own apps send them (a bot in a group is
+  handed the replies to its messages, not everything said there), and between two when the
+  keyboard asks for the reply; the one for the phone number asks first and sends a contact card, a
+  location, a poll or a chat to choose are said to be beyond FinchGram yet, as paying is. "/"
+  alone or "/words" in the composer (Terminal: on its command line, among its own commands) offers
+  the commands of the chat's bot, or of the bots in the group (botInfo from getUserFullInfo, the
+  groups' full info), and a bot's menu button stands left of the composer's tools: its web app, or
+  its commands. A chat's newest pinned message (getChatPinnedMessage, asked again at
+  updateMessageIsPinned) is a bar under the header that goes to it. A chat that protects its
+  content (has_protected_content: no forwarding, no saving, and Telegram's apps keep it out of
+  screenshots) is kept out of screen captures while it is in front: the window's sharing type is
+  set to none (`platform::set_window_capturable`), so that screenshots and screen recordings show
+  it blank, as macOS does for such windows.
 - The design's fifth round (ui/extras.slint holds what the themes share: the chips, the picker,
   the round video message, the contact card, the topics, the share panel, and their words):
   - Reactions (`reactions.rs`): the reactions to a message are chips under it, ours lit; the
@@ -455,8 +462,11 @@ profile are pages the three share (`ui/pages/`), in the theme's colours, type an
     members (getSupergroupMembers, or a basic group's full info; addChatMembers from the contacts,
     setChatMemberStatus banned after a word in the row, administrator with the design's first
     rights) and the administrators, each with a page of their rights and their title
-    (chatAdministratorRights sent whole at every switch; a title saved a moment after typing;
-    dismissed back to a member); the group's settings (what members may do, setChatPermissions,
+    (chatAdministratorRights sent whole at every switch, the rights the page has no switch for
+    among them, or they would be taken away; a title saved a moment after typing, as the
+    administrator's tag in the group, setChatMemberTag, which is the member's and no part of the
+    rights, and a group's only: a channel's page shows the field faded; dismissed back to a
+    member); the group's settings (what members may do, setChatPermissions,
     folded into one line; slow mode, setChatSlowModeDelay; approving new members,
     toggleSupergroupJoinByRequest, with the requests waiting; topics, toggleSupergroupIsForum;
     and the fifth round's protected content, history for new members, hidden members and

@@ -202,7 +202,11 @@ finchgram-tdlib   可执行文件旁边的一个独立程序，就像酷丸工�
   小程序在浏览器里打开（地址来自 openWebApp 或 getWebAppUrl：FinchGram 没有 web view）；switch-inline 把"@bot 词"写进
   当前聊天，或写进从转发选择器里挑的聊天；copy 复制；用户按钮打开那个人的聊天。按钮跟着消息的编辑走
   （updateMessageEdited 带着新的 markup），消息没了按钮就不显示。机器人的键盘（replyMarkupShowKeyboard）在输入框上方，
-  用键盘按钮收起，机器人要求用一次就收起的用过就收起，机器人收回时（updateChatReplyMarkup）消失；按键发出它的文字，
+  群里和与机器人的私聊里都一样。一个聊天显示哪条消息的键盘由 TDLib 说了算：聊天打开时它给出那条消息的 id，之后每次变化都带着
+  消息本身（updateChatReplyMarkup），既包括机器人刚发来的键盘，也包括 TDLib 在加载聊天消息时找到的键盘，机器人收回时则
+  不带消息。键盘用键盘按钮收起，机器人要求用一次就收起的用过就收起（deleteChatReplyMarkup，之后 TDLib 把它标成已用过，
+  下次启动也保持收起）。按键发出它的文字：在群里作为对键盘所在消息的回复发出，和 Telegram 自己的应用一样（群里的机器人收到的是
+  对它消息的回复，而不是群里说的每一句话），私聊里键盘要求回复时也这样；
   要手机号的先确认再发一张联系人名片，要位置、投票、选聊天的说明 FinchGram 还做不了，付款也是。输入框里只有"/"或
   "/词"时（Terminal：在命令行上，混在它自己的命令里）列出这个机器人或群里机器人的命令（botInfo 来自 getUserFullInfo
   和群的完整信息），机器人的菜单按钮在输入框工具的左边：它的小程序，或它的命令。聊天最新的置顶消息
@@ -296,8 +300,9 @@ finchgram-tdlib   可执行文件旁边的一个独立程序，就像酷丸工�
     可以试的；setSupergroupUsername），私有时显示主邀请链接（确认后 replacePrimaryChatInviteLink）和另建的链接，带名称、
     过期时间和人数上限（getChatInviteLinks、createChatInviteLink、revokeChatInviteLink）；成员（getSupergroupMembers，
     基础群用它的 full info；从联系人里添加，addChatMembers；行内确认后移出，setChatMemberStatus banned；设为管理员，
-    给设计稿里起步的几项权限）和管理员，每人一页权限和头衔（chatAdministratorRights 每拨一下整个发一次；头衔停顿后保存；
-    撤销回普通成员）；群组的设置（成员权限，setChatPermissions，折成一行；慢速模式，setChatSlowModeDelay；入群审批，
+    给设计稿里起步的几项权限）和管理员，每人一页权限和头衔（chatAdministratorRights 每拨一下整个发一次，连页面上没有开关的权限也一起发回，
+    否则它们会被取消；头衔停顿后保存，它是管理员在群里的 tag，用 setChatMemberTag 设置，属于成员而不是权限的一部分，
+    而且只有群组有：频道的页面上这一栏是灰的；撤销回普通成员）；群组的设置（成员权限，setChatPermissions，折成一行；慢速模式，setChatSlowModeDelay；入群审批，
     toggleSupergroupJoinByRequest，带等待的申请数；话题，toggleSupergroupIsForum；以及第五轮的保护内容、新成员可见
     历史、隐藏成员、强力反垃圾）或频道的（签名，toggleSupergroupSignMessages；评论群，在 getSuitableDiscussionChats
     里选，setChatDiscussionGroup）。没有权限做的事画成淡的带锁（提示写缺哪一项）；Telegram 拒绝的写在被拒的那一组顶上，

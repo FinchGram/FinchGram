@@ -1038,21 +1038,11 @@ impl Store {
                     followup = Followup::PinnedChanged { chat_id };
                 }
             }
-            Update::ChatReplyMarkup { chat_id, reply_markup_message_id } => {
+            Update::ChatReplyMarkup { chat_id, reply_markup_message } => {
                 if let Some(chat) = self.chats.get_mut(&chat_id) {
-                    chat.reply_markup_message_id = reply_markup_message_id;
+                    chat.reply_markup_message_id = reply_markup_message.as_ref().map_or(0, |message| message.id);
                 }
-                // A new keyboard shows, even where the user had folded the last away; the message
-                // it is on is fetched anew (bots.rs) when the chat is in front.
-                self.keyboard_hidden.remove(&chat_id);
-                self.keyboards.remove(&chat_id);
-                if reply_markup_message_id == 0 {
-                    self.keyboards.insert(chat_id, None);
-                }
-                if self.open == Some(chat_id) {
-                    self.dirty.header = true;
-                    followup = Followup::KeyboardChanged { chat_id };
-                }
+                self.set_keyboard(chat_id, reply_markup_message.map(|message| *message));
             }
             Update::ChatHasProtectedContent { chat_id, has_protected_content } => {
                 if let Some(chat) = self.chats.get_mut(&chat_id) {
@@ -2062,6 +2052,22 @@ impl Store {
         model
     }
 
+    /// The message whose keyboard the chat shows from now on, or none: TDLib's word as it comes
+    /// (updateChatReplyMarkup), or the message the chat named when it opened (bots.rs). A new
+    /// keyboard shows, even where the user had folded the last away; one that was used up (a
+    /// one-time keyboard after its key, which TDLib hands back as no longer personal) stays
+    /// folded behind its icon.
+    pub fn set_keyboard(&mut self, chat_id: i64, message: Option<api::Message>) {
+        let used_up = matches!(message.as_ref().and_then(|message| message.reply_markup.as_ref()), Some(api::ReplyMarkup::ShowKeyboard { is_personal: false, .. }));
+        if used_up {
+            self.keyboard_hidden.insert(chat_id);
+        } else {
+            self.keyboard_hidden.remove(&chat_id);
+        }
+        self.keyboards.insert(chat_id, message);
+        self.dirty.header |= self.open == Some(chat_id);
+    }
+
     /// The keyboard a bot asked the chat to show by the composer, row by row, and the words it
     /// puts in the empty composer; nothing when the chat has none, or it was taken away.
     fn keyboard(&self, chat: &api::Chat) -> (ModelRc<ButtonRow>, String) {
@@ -2646,8 +2652,6 @@ pub enum Followup {
     Deleted { chat_id: i64, message_ids: Vec<i64> },
     /// A message of the open chat was pinned or unpinned: the bar asks for the newest (bots.rs).
     PinnedChanged { chat_id: i64 },
-    /// The open chat's keyboard is on another message, or gone: fetched anew (bots.rs).
-    KeyboardChanged { chat_id: i64 },
     /// The open chat's content became protected, or stopped being: the window follows
     /// (conversation.rs).
     ProtectionChanged,
@@ -3009,6 +3013,66 @@ mod tests {
 
     fn key(pinned: bool, order: i64, title: &str, unread: i32) -> SortKey {
         SortKey { pinned, order, id: order, title: title.into(), unread }
+    }
+
+    fn store() -> Store {
+        Store::new(Models {
+            folders: Rc::new(VecModel::default()),
+            list: Rc::new(VecModel::default()),
+            tree: Rc::new(VecModel::default()),
+            channels: Rc::new(VecModel::default()),
+            official_bots: Rc::new(VecModel::default()),
+            bots: Rc::new(VecModel::default()),
+            tabs: Rc::new(VecModel::default()),
+            messages: Rc::new(VecModel::default()),
+        })
+    }
+
+    /// updateChatReplyMarkup for chat 7 as TDLib writes it: a one-time keyboard on a message
+    /// (its id, and whether it still shows by itself), or no message when the keyboard is gone.
+    fn keyboard_update(keyboard: Option<(i64, bool)>) -> Update {
+        let mut update = serde_json::json!({ "@type": "updateChatReplyMarkup", "chat_id": 7 });
+        if let Some((message_id, is_personal)) = keyboard {
+            update["reply_markup_message"] = serde_json::json!({
+                "@type": "message", "id": message_id, "sender_id": { "@type": "messageSenderUser", "user_id": 99 }, "chat_id": 7,
+                "is_outgoing": false, "date": 1_790_000_000, "edit_date": 0,
+                "content": { "@type": "messageText", "text": { "@type": "formattedText", "text": "Pick one", "entities": [] } },
+                "reply_markup": {
+                    "@type": "replyMarkupShowKeyboard",
+                    "rows": [[{ "@type": "keyboardButton", "text": "Search", "type": { "@type": "keyboardButtonTypeText" } }]],
+                    "is_persistent": false, "resize_keyboard": true, "one_time": true, "is_personal": is_personal, "force_reply": false,
+                    "input_field_placeholder": ""
+                }
+            });
+        }
+        serde_json::from_value(update).expect("an update")
+    }
+
+    #[test]
+    fn a_chats_keyboard_follows_tdlib_and_a_used_one_stays_folded() {
+        let mut store = store();
+        store.chats.insert(7, chat(7, 1));
+        let shown = |store: &Store| store.keyboards.get(&7).and_then(|message| message.as_ref()).map(|message| message.id);
+
+        store.apply(keyboard_update(Some((100, true))));
+        assert_eq!((store.chats[&7].reply_markup_message_id, shown(&store)), (100, Some(100)));
+        assert!(!store.keyboard_hidden.contains(&7));
+
+        // Folded away by the user: the next keyboard shows all the same.
+        store.keyboard_hidden.insert(7);
+        store.apply(keyboard_update(Some((200, true))));
+        assert_eq!(shown(&store), Some(200));
+        assert!(!store.keyboard_hidden.contains(&7));
+
+        // Used up (deleteChatReplyMarkup): TDLib hands the same message back, no longer personal.
+        store.apply(keyboard_update(Some((200, false))));
+        assert_eq!(shown(&store), Some(200), "still there behind its icon");
+        assert!(store.keyboard_hidden.contains(&7));
+
+        // Taken back by the bot: known to be none, so that nothing is asked for.
+        store.apply(keyboard_update(None));
+        assert_eq!(store.chats[&7].reply_markup_message_id, 0);
+        assert!(matches!(store.keyboards.get(&7), Some(None)));
     }
 
     #[test]

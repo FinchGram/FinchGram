@@ -11,7 +11,8 @@
 //! site wants (getLoginUrlInfo) and asks the user before logging in (getLoginUrl); a web app
 //! opens in the browser (FinchGram has no web view); switch-inline writes "@bot words" into this
 //! chat or one the user picks; copy copies; a user opens their chat. A key of the keyboard sends
-//! its words; one that asks for the phone number asks the user first and sends a contact card.
+//! its words, in a group as a reply to the message the keyboard is on (press_key); one that asks
+//! for the phone number asks the user first and sends a contact card.
 //! What FinchGram cannot do yet (a location, a poll, choosing a chat for the bot, paying) is
 //! said so.
 
@@ -115,19 +116,21 @@ fn open_pinned() {
 
 // ---- the keyboard ------------------------------------------------------------------------------
 
-/// The message whose keyboard the chat shows (TDLib names it in the chat): fetched when it is
-/// not among the messages here.
+/// The message whose keyboard the chat shows, for a chat that opens: the chat names it, and the
+/// message is taken from those here, or fetched. Asked once: every change after comes from TDLib
+/// with the message itself (updateChatReplyMarkup, store.rs), a keyboard TDLib finds while the
+/// chat's messages load as well as one a bot sends now.
 fn load_keyboard(chat_id: i64) {
     let wanted = store::with(|store| {
-        let chat = store.chats.get(&chat_id)?;
-        if chat.reply_markup_message_id == 0 || store.keyboards.contains_key(&chat_id) {
+        let message_id = store.chats.get(&chat_id)?.reply_markup_message_id;
+        if message_id == 0 || store.keyboards.contains_key(&chat_id) {
             return None;
         }
-        if let Some(message) = store.histories.get(&chat_id).and_then(|history| history.messages.get(&chat.reply_markup_message_id)) {
-            store.keyboards.insert(chat_id, Some(message.clone()));
+        if let Some(message) = store.histories.get(&chat_id).and_then(|history| history.messages.get(&message_id)).cloned() {
+            store.set_keyboard(chat_id, Some(message));
             return None;
         }
-        Some(chat.reply_markup_message_id)
+        Some(message_id)
     })
     .flatten();
     let Some(message_id) = wanted else { return };
@@ -138,44 +141,53 @@ fn load_keyboard(chat_id: i64) {
             _ => return,
         };
         store::with(|store| {
-            store.keyboards.insert(chat_id, message);
-            store.dirty.header |= store.open == Some(chat_id);
+            // TDLib may have said meanwhile what the keyboard is now: that stands.
+            if !store.keyboards.contains_key(&chat_id) {
+                store.set_keyboard(chat_id, message);
+            }
         });
         store::refresh();
     });
 }
 
-/// The chat's keyboard is on another message now, or gone (updateChatReplyMarkup).
-pub fn keyboard_changed(chat_id: i64) {
-    load_keyboard(chat_id);
-}
-
 /// A key of the bot's keyboard pressed (its row and place): its words are sent; the phone number
 /// is asked about first; a web app opens; the rest is said to be beyond FinchGram yet.
+///
+/// In a group the words go as a reply to the message the keyboard is on, as Telegram's own apps
+/// send them: a bot is handed the replies to its messages, and not whatever else is said in a
+/// group, unless its owner let it read everything. Between two the words go plainly, unless the
+/// keyboard asks for the reply (force_reply). A one-time keyboard is used up by its key: TDLib
+/// is told (deleteChatReplyMarkup), and hands it back to stay folded behind its icon.
 fn press_key(row: i32, column: i32) {
     let Some(chat_id) = open_chat() else { return };
-    let Some((button, bot_user_id, one_time)) = store::with(|store| {
+    let Some((button, bot_user_id, message_id, one_time, reply_to)) = store::with(|store| {
         let message = store.keyboards.get(&chat_id)?.as_ref()?;
-        let Some(ReplyMarkup::ShowKeyboard { rows, one_time, .. }) = &message.reply_markup else { return None };
+        let Some(ReplyMarkup::ShowKeyboard { rows, one_time, force_reply, .. }) = &message.reply_markup else { return None };
         let button = rows.get(usize::try_from(row).ok()?)?.get(usize::try_from(column).ok()?)?.clone();
         let bot_user_id = match message.sender_id {
             api::MessageSender::User { user_id } => user_id,
             api::MessageSender::Chat { .. } => 0,
         };
-        Some((button, bot_user_id, *one_time))
+        let between_two = matches!(store.chats.get(&chat_id)?.kind, ChatType::Private { .. } | ChatType::Secret { .. });
+        let reply_to = key_reply(message, between_two, *force_reply, store.open_topic);
+        Some((button, bot_user_id, message.id, *one_time, reply_to))
     })
     .flatten() else {
         return;
     };
     match &button.kind {
         KeyboardButtonType::Text | KeyboardButtonType::Other => {
-            conversation::send_text(chat_id, &button.text, None);
+            conversation::send_text(chat_id, &button.text, reply_to);
             if one_time {
+                // Folded at once; TDLib's answer (updateChatReplyMarkup) keeps it so.
                 store::with(|store| {
                     store.keyboard_hidden.insert(chat_id);
                     store.dirty.header = true;
                 });
                 store::refresh();
+                send(json!({ "@type": "deleteChatReplyMarkup", "chat_id": chat_id, "message_id": message_id }), |answer| {
+                    log_error("put a used keyboard away", answer);
+                });
             }
         }
         KeyboardButtonType::RequestPhoneNumber => {
@@ -188,6 +200,14 @@ fn press_key(row: i32, column: i32) {
         KeyboardButtonType::RequestUsers {} => say_not_here(ButtonKind::RequestUsers),
         KeyboardButtonType::RequestChat {} => say_not_here(ButtonKind::RequestChat),
     }
+}
+
+/// The message a key's words reply to: the one the keyboard is on, in a group, or where the
+/// keyboard asks for it; none in a chat of two. None either while another topic of the group is
+/// open than the one that message is in: the words stay in the topic the user is reading.
+fn key_reply(keyboard: &api::Message, between_two: bool, force_reply: bool, open_topic: Option<i32>) -> Option<i64> {
+    let in_this_topic = open_topic.is_none_or(|topic| keyboard.forum_topic_id() == Some(topic));
+    ((!between_two || force_reply) && in_this_topic).then_some(keyboard.id)
 }
 
 /// The keyboard folded away, or brought back.
@@ -512,6 +532,37 @@ fn log_error(what: &str, answer: Result<serde_json::Value, Error>) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A bot's message with a keyboard, in a topic of a group or in none.
+    fn keyboard_message(topic: Option<i32>) -> api::Message {
+        let mut message = json!({
+            "@type": "message", "id": 7_340_032, "sender_id": { "@type": "messageSenderUser", "user_id": 99 }, "chat_id": -1_001_234_567_890_i64,
+            "is_outgoing": false, "date": 1_790_000_000, "edit_date": 0,
+            "content": { "@type": "messageText", "text": { "@type": "formattedText", "text": "What are you looking for?", "entities": [] } },
+        });
+        if let Some(topic) = topic {
+            message["topic_id"] = json!({ "@type": "messageTopicForum", "forum_topic_id": topic });
+        }
+        serde_json::from_value(message).expect("a message")
+    }
+
+    #[test]
+    fn a_key_replies_to_its_keyboard_in_a_group_and_not_between_two() {
+        let keyboard = keyboard_message(None);
+        assert_eq!(key_reply(&keyboard, false, false, None), Some(7_340_032), "a group: the bot is handed the reply");
+        assert_eq!(key_reply(&keyboard, true, false, None), None, "a chat of two: the words alone");
+        assert_eq!(key_reply(&keyboard, true, true, None), Some(7_340_032), "the keyboard asks for the reply");
+    }
+
+    #[test]
+    fn a_key_does_not_reply_into_another_topic() {
+        let keyboard = keyboard_message(Some(5));
+        assert_eq!(key_reply(&keyboard, false, false, Some(5)), Some(7_340_032));
+        assert_eq!(key_reply(&keyboard, false, false, Some(9)), None, "the words stay in the topic that is open");
+        assert_eq!(key_reply(&keyboard_message(None), false, true, Some(9)), None);
+    }
+
     #[test]
     fn a_command_is_offered_while_it_is_typed_alone() {
         let filter = |words: &str| words.strip_prefix('/').filter(|rest| !rest.contains(char::is_whitespace)).map(|rest| rest.to_lowercase());

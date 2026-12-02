@@ -824,7 +824,6 @@ fn on_update(update: Update) {
             }
             Some(Followup::Deleted { chat_id, message_ids }) => actions::deleted(chat_id, &message_ids),
             Some(Followup::PinnedChanged { chat_id }) => bots::pinned_changed(chat_id),
-            Some(Followup::KeyboardChanged { chat_id }) => bots::keyboard_changed(chat_id),
             Some(Followup::TopicChanged { chat_id, topic_id }) => topics::topic_changed(chat_id, topic_id),
             Some(Followup::DraftChanged { chat_id }) => drafts::draft_changed(chat_id),
             Some(Followup::SlowModeChanged) => admin::slow_mode_changed(),
