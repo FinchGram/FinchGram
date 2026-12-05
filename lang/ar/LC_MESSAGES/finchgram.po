@@ -3806,6 +3806,14 @@ msgstr "رقم الهاتف هذا غير صالح. تحقق من البلد و�
 msgid "This phone number is banned from Telegram."
 msgstr "رقم الهاتف هذا محظور من Telegram."
 
+#: ui/pages/login.slint:28
+msgid ""
+"Telegram does not let this app make new accounts. Sign up with Telegram's "
+"mobile app first, then sign in here."
+msgstr ""
+"لا يسمح Telegram بإنشاء حسابات جديدة من هذا التطبيق. أنشئ حسابك أولًا في "
+"تطبيق Telegram للهاتف المحمول، ثم سجّل الدخول هنا."
+
 #: ui/pages/login.slint:27
 msgid "Wrong code. Check it and try again."
 msgstr "الرمز غير صحيح. تحقق منه وحاول مرة أخرى."
@@ -3880,6 +3888,22 @@ msgstr "تسجيل الدخول برقم هاتفك"
 msgid "We'll send a code to your Telegram app"
 msgstr "سنرسل رمزًا إلى تطبيق Telegram لديك"
 
+#: ui/pages/login.slint:384
+msgid "Sign up with your phone"
+msgstr "التسجيل برقم هاتفك"
+
+#: ui/pages/login.slint:385
+msgid "Telegram sends a code to this number by SMS, then asks for your name"
+msgstr "يرسل Telegram رمزًا إلى هذا الرقم في رسالة SMS، ثم يطلب اسمك"
+
+#: ui/pages/login.slint:432
+msgid "Don't have an account yet?"
+msgstr "ليس لديك حساب بعد؟"
+
+#: ui/pages/login.slint:432
+msgid "Already have an account?"
+msgstr "لديك حساب بالفعل؟"
+
 #: ui/pages/login.slint:385 ui/pages/profile.slint:354
 #: ui/pages/login.slint:385 ui/pages/profile.slint:354
 msgid "Phone number"
@@ -3924,6 +3948,16 @@ msgstr "تم الإرسال إلى رقمك المجهول على Fragment"
 #: ui/pages/login.slint:507 ui/pages/login.slint:863
 msgid "Sent to {0}"
 msgstr "تم الإرسال إلى {0}"
+
+#: ui/pages/login.slint:556
+msgid ""
+"Telegram may send codes by SMS or call only to its own mobile apps. If none "
+"arrives, sign up or sign in with Telegram's mobile app first, then sign in "
+"here: the code then arrives in Telegram."
+msgstr ""
+"قد يرسل Telegram الرموز عبر رسائل SMS أو المكالمات إلى تطبيقاته للهاتف "
+"المحمول فقط. إذا لم يصلك أي رمز، فأنشئ حسابًا أو سجّل الدخول أولًا في تطبيق "
+"Telegram للهاتف المحمول، ثم سجّل الدخول هنا: عندها سيصلك الرمز في Telegram."
 
 #: ui/pages/login.slint:524
 msgid "Sent again — check Telegram"

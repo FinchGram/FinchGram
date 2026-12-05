@@ -873,6 +873,8 @@ export global Login {
     in-out property <Country> country;           // chosen, or guessed from where we are
     in-out property <[Country]> countries;       // the picker's list, matching its search words
     in-out property <string> phone;              // as typed
+    // The user said they have no account yet: the same steps, worded as signing up.
+    in-out property <bool> signing-up;
     in-out property <string> code-phone;         // where the code went, as TDLib writes it
     in-out property <CodeDelivery> delivery;
     in-out property <int> code-length: 5;

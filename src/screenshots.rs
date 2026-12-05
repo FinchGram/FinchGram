@@ -2894,8 +2894,20 @@ fn draw_every_page(window: Canvas) {
             app.set_telegram_state(TelegramState::WaitPhoneNumber);
             login.set_step(LoginStep::Phone);
             save(&window, &name("login-phone"));
+            // The same step for someone who has no account yet.
+            login.set_signing_up(true);
+            save(&window, &name("login-phone-sign-up"));
+            // Telegram's refusal of a new account from this app, in the page's words.
+            login.set_error("PHONE_NUMBER_APP_SIGNUP_FORBIDDEN".into());
+            save(&window, &name("login-phone-sign-up-refused"));
+            login.set_error(SharedString::new());
+            login.set_signing_up(false);
             login.set_step(LoginStep::Code);
             save(&window, &name("login-code"));
+            // A code by SMS: the step says that it may not come, and what to do then.
+            login.set_delivery(CodeDelivery::Sms);
+            save(&window, &name("login-code-sms"));
+            login.set_delivery(CodeDelivery::Telegram);
             login.set_step(LoginStep::Password);
             login.set_error("Incorrect password".into());
             save(&window, &name("login-password"));
@@ -3153,6 +3165,13 @@ fn draw_every_page(window: Canvas) {
     app.set_telegram_state(TelegramState::WaitPhoneNumber);
     login.set_step(LoginStep::Phone);
     save(&window, "zh-workbench-login-phone");
+    login.set_signing_up(true);
+    save(&window, "zh-workbench-login-phone-sign-up");
+    login.set_signing_up(false);
+    login.set_step(LoginStep::Code);
+    login.set_delivery(CodeDelivery::Sms);
+    save(&window, "zh-workbench-login-code-sms");
+    login.set_delivery(CodeDelivery::Telegram);
     login.set_step(LoginStep::RecoveryCode);
     save(&window, "zh-workbench-login-recovery-code");
     app.set_telegram_state(TelegramState::WaitRegistration);
@@ -3188,10 +3207,22 @@ fn draw_every_page(window: Canvas) {
     live_directory(&ui, &window, &|page: &str| format!("zh-workbench-{page}"));
 
     // The other languages, light, Workbench: the chat window and Settings → General, every script
-    // set in the bundled fonts.
+    // set in the bundled fonts; and of logging in, the phone number both ways (a question and a
+    // link share its last line) and the code by SMS, whose note is the longest sentence there.
     for code in ["zh_Hant", "ja", "ko", "fr", "de", "es", "pt", "ru", "ar"] {
         slint::select_bundled_translation(code).expect("every language is bundled");
         app.set_language(code.into());
+        app.set_telegram_state(TelegramState::WaitPhoneNumber);
+        login.set_step(LoginStep::Phone);
+        save(&window, &format!("{code}-workbench-login-phone"));
+        login.set_signing_up(true);
+        save(&window, &format!("{code}-workbench-login-phone-sign-up"));
+        login.set_signing_up(false);
+        login.set_step(LoginStep::Code);
+        login.set_delivery(CodeDelivery::Sms);
+        save(&window, &format!("{code}-workbench-login-code-sms"));
+        login.set_delivery(CodeDelivery::Telegram);
+        login.set_step(LoginStep::Phone);
         app.set_telegram_state(TelegramState::Ready);
         app.set_page(Page::Chats);
         open_keyboards(&ui);

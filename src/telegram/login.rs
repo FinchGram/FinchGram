@@ -4,6 +4,13 @@
 //! a password or an email. From the QR code it does not, so going back from there logs out, and
 //! TDLib starts over (mod.rs starts a new finchgram-tdlib once the old one has closed).
 //!
+//! Signing up is the same road with a number that has no account: Telegram asks for the name once
+//! the code is right (authorizationStateWaitRegistration, registerUser). The page only words it
+//! differently when the user says they have none yet (`Login.signing-up`). Such a number can get
+//! its code by SMS or by call only, which Telegram keeps to its own mobile apps in some conditions
+//! (core.telegram.org/api/auth, Code types; a developer asks for more at sms@telegram.org,
+//! "#enableSMS"): the code's step says so, and that the account can be made there first.
+//!
 //! A forgotten password is recovered while TDLib waits for it: a code goes to the recovery email
 //! address, and with it a new password logs in. Without that address, the account can only be
 //! reset, which Telegram delays by a week when the account was in use lately.
@@ -77,6 +84,8 @@ pub fn discarding() -> bool {
 /// last word for it; at the phone number when it has said nothing yet.
 pub fn show(state: Option<&AuthorizationState>) {
     busy(false);
+    // Who said they have no account yet said it of the account that was in front.
+    with_login(|login| login.set_signing_up(false));
     match state {
         Some(state) => on_state(state),
         None => with_login(|login| {
@@ -282,6 +291,7 @@ pub fn on_state(state: &AuthorizationState) {
             with_login(|login| {
                 login.set_error(SharedString::new());
                 login.set_resent(false);
+                login.set_signing_up(false);
                 login.set_qr_code(Image::default());
                 login.set_step(LoginStep::Phone);
             });

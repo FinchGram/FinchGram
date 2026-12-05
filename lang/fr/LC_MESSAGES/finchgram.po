@@ -3769,6 +3769,15 @@ msgstr ""
 msgid "This phone number is banned from Telegram."
 msgstr "Ce numéro de téléphone est banni de Telegram."
 
+#: ui/pages/login.slint:28
+msgid ""
+"Telegram does not let this app make new accounts. Sign up with Telegram's "
+"mobile app first, then sign in here."
+msgstr ""
+"Telegram ne permet pas de créer de nouveaux comptes avec cette app. "
+"Inscrivez-vous d'abord dans l'app mobile de Telegram, puis connectez-vous "
+"ici."
+
 #: ui/pages/login.slint:27
 msgid "Wrong code. Check it and try again."
 msgstr "Code incorrect. Vérifiez-le et réessayez."
@@ -3848,6 +3857,23 @@ msgstr "Connectez-vous avec votre téléphone"
 msgid "We'll send a code to your Telegram app"
 msgstr "Nous enverrons un code à votre app Telegram"
 
+#: ui/pages/login.slint:384
+msgid "Sign up with your phone"
+msgstr "Inscrivez-vous avec votre téléphone"
+
+#: ui/pages/login.slint:385
+msgid "Telegram sends a code to this number by SMS, then asks for your name"
+msgstr ""
+"Telegram envoie un code par SMS à ce numéro, puis vous demande votre nom"
+
+#: ui/pages/login.slint:432
+msgid "Don't have an account yet?"
+msgstr "Pas encore de compte ?"
+
+#: ui/pages/login.slint:432
+msgid "Already have an account?"
+msgstr "Vous avez déjà un compte ?"
+
 #: ui/pages/login.slint:385 ui/pages/profile.slint:354
 #: ui/pages/login.slint:385 ui/pages/profile.slint:354
 msgid "Phone number"
@@ -3894,6 +3920,17 @@ msgstr "Envoyé à votre numéro anonyme sur Fragment"
 #: ui/pages/login.slint:507 ui/pages/login.slint:863
 msgid "Sent to {0}"
 msgstr "Envoyé à {0}"
+
+#: ui/pages/login.slint:556
+msgid ""
+"Telegram may send codes by SMS or call only to its own mobile apps. If none "
+"arrives, sign up or sign in with Telegram's mobile app first, then sign in "
+"here: the code then arrives in Telegram."
+msgstr ""
+"Telegram peut n'envoyer les codes par SMS ou par appel qu'à ses propres "
+"apps mobiles. Si aucun n'arrive, inscrivez-vous ou connectez-vous d'abord "
+"dans l'app mobile de Telegram, puis connectez-vous ici : le code arrivera "
+"alors dans Telegram."
 
 #: ui/pages/login.slint:524
 msgid "Sent again — check Telegram"

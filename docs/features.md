@@ -5,11 +5,12 @@
 Everything FinchGram does today. The Terminal theme has a page of its own, [terminal.md](terminal.md); how the app is put together is in [architecture.md](architecture.md).
 
 - **Chats.** Log in with your phone number, the code and your two-step password, or by scanning a
-  QR code; sign up for a new account. The chat list with Telegram's folders, pinned chats, unread
-  counts and mentions; a search over everything (⌘K): your chats and contacts, public users, groups
-  and channels by username, people by phone number, and messages; a search within a chat (⌘F); a
-  view of your channels and one of your bots. The pencil makes a new group, channel or chat, or adds
-  a contact.
+  QR code. Signing up for a new account starts from the same page; its code comes by SMS, which
+  Telegram may send only to its own mobile apps, so the account may have to be made there first.
+  The chat list with Telegram's folders, pinned chats, unread counts and mentions; a search over
+  everything (⌘K): your chats and contacts, public users, groups and channels by username, people
+  by phone number, and messages; a search within a chat (⌘F); a view of your channels and one of
+  your bots. The pencil makes a new group, channel or chat, or adds a contact.
   Several accounts, up to ten, each with a TDLib of its own: switch from the account menu or with
   ⌘1 … ⌘0.
   Manage your groups and channels: photo, name and description, public username or invite links,

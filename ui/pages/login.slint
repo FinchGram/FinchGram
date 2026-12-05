@@ -23,6 +23,10 @@ export global LoginText {
         if message == "PHONE_NUMBER_BANNED" {
             return @tr("This phone number is banned from Telegram.");
         }
+        // Telegram's answer to a number without an account, from an app it lets none be made in.
+        if message == "PHONE_NUMBER_APP_SIGNUP_FORBIDDEN" {
+            return @tr("Telegram does not let this app make new accounts. Sign up with Telegram's mobile app first, then sign in here.");
+        }
         if message == "PHONE_CODE_INVALID" || message == "PHONE_CODE_EMPTY" || message == "EMAIL_CODE_INVALID" || message == "CODE_INVALID" {
             return @tr("Wrong code. Check it and try again.");
         }
@@ -371,12 +375,14 @@ component CountryField {
     }
 }
 
+// Signing up is signing in with a number that has no account yet: Telegram asks for the name once
+// the code is right. The step reads as either, and its last line goes from one to the other.
 component PhoneStep {
     VerticalLayout {
         spacing: 22px;
         StepTitle {
-            title: @tr("Sign in with your phone");
-            hint: @tr("We'll send a code to your Telegram app");
+            title: Login.signing-up ? @tr("Sign up with your phone") : @tr("Sign in with your phone");
+            hint: Login.signing-up ? @tr("Telegram sends a code to this number by SMS, then asks for your name") : @tr("We'll send a code to your Telegram app");
         }
         CountryField { }
         VerticalLayout {
@@ -410,12 +416,31 @@ component PhoneStep {
                 Login.submit-phone(Login.country.calling-code, phone.text);
             }
         }
-        Link {
+        // The QR code is confirmed on a device that is logged in: not for a new account.
+        if !Login.signing-up: Link {
             text: @tr("Sign in with QR code");
             icon: "qr-code";
             enabled: !Login.busy;
             clicked => {
                 Login.use-qr-code();
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            Text {
+                text: Login.signing-up ? @tr("Already have an account?") : @tr("Don't have an account yet?");
+                color: Look.muted;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            Link {
+                text: Login.signing-up ? @tr("Sign in") : @tr("Sign up");
+                enabled: !Login.busy;
+                clicked => {
+                    Login.error = "";
+                    Login.signing-up = !Login.signing-up;
+                }
             }
         }
         // One more account being added: back to the one that was in front.
@@ -495,7 +520,14 @@ component CodeField inherits Field {
     }
 }
 
+// A code by SMS or by call may never come: Telegram keeps those to its own mobile apps in some
+// conditions (core.telegram.org/api/auth, Code types), and a number without an account has no
+// other way to get one. The step says so under the code, and what to do then.
 component CodeStep {
+    property <bool> may-not-arrive: Login.delivery == CodeDelivery.sms || Login.delivery == CodeDelivery.call
+        || Login.delivery == CodeDelivery.flash-call || Login.delivery == CodeDelivery.missed-call
+        || Login.delivery == CodeDelivery.other;
+
     VerticalLayout {
         spacing: 22px;
         StepTitle {
@@ -519,6 +551,12 @@ component CodeStep {
         }
         if Login.error != "": ErrorLine {
             text: Login.error;
+        }
+        if root.may-not-arrive: Paragraph {
+            text: @tr("Telegram may send codes by SMS or call only to its own mobile apps. If none arrives, sign up or sign in with Telegram's mobile app first, then sign in here: the code then arrives in Telegram.");
+            color: Look.muted;
+            font-size: 13px;
+            line-height-factor: Look.leading(1.5);
         }
         if Login.can-resend || Login.resent: Link {
             text: Login.resent ? @tr("Sent again — check Telegram") : @tr("Didn't get it? Resend");
@@ -1044,7 +1082,7 @@ component LanguagePicker {
 
 // The page: who FinchGram is, and the step TDLib is at.
 export component LoginPage inherits PageFrame {
-    title: @tr("Sign in");
+    title: Login.signing-up ? @tr("Sign up") : @tr("Sign in");
 
     SideColumn {
         BrandPanel {

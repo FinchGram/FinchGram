@@ -3653,6 +3653,14 @@ msgstr "手机号无效，请检查国家/地区和号码。"
 msgid "This phone number is banned from Telegram."
 msgstr "这个手机号已被 Telegram 封禁。"
 
+#: ui/pages/login.slint:28
+msgid ""
+"Telegram does not let this app make new accounts. Sign up with Telegram's "
+"mobile app first, then sign in here."
+msgstr ""
+"Telegram 不允许这个应用注册新账号。请先在 Telegram "
+"的手机应用里注册，再回到这里登录。"
+
 #: ui/pages/login.slint:27
 msgid "Wrong code. Check it and try again."
 msgstr "验证码不正确，请检查后重试。"
@@ -3728,6 +3736,22 @@ msgstr "用手机号登录"
 msgid "We'll send a code to your Telegram app"
 msgstr "验证码将发送到你的 Telegram 应用"
 
+#: ui/pages/login.slint:384
+msgid "Sign up with your phone"
+msgstr "用手机号注册"
+
+#: ui/pages/login.slint:385
+msgid "Telegram sends a code to this number by SMS, then asks for your name"
+msgstr "Telegram 会用短信把验证码发到这个号码，然后请你填写名字"
+
+#: ui/pages/login.slint:432
+msgid "Don't have an account yet?"
+msgstr "还没有账号？"
+
+#: ui/pages/login.slint:432
+msgid "Already have an account?"
+msgstr "已经有账号了？"
+
 #: ui/pages/login.slint:385 ui/pages/profile.slint:354
 #: ui/pages/login.slint:385 ui/pages/profile.slint:354
 msgid "Phone number"
@@ -3772,6 +3796,16 @@ msgstr "已发送至你在 Fragment 上的匿名号码"
 #: ui/pages/login.slint:507 ui/pages/login.slint:863
 msgid "Sent to {0}"
 msgstr "已发送至 {0}"
+
+#: ui/pages/login.slint:556
+msgid ""
+"Telegram may send codes by SMS or call only to its own mobile apps. If none "
+"arrives, sign up or sign in with Telegram's mobile app first, then sign in "
+"here: the code then arrives in Telegram."
+msgstr ""
+"Telegram "
+"可能只把短信和电话验证码发给它自己的手机应用。如果一直收不到，请先在 "
+"Telegram 的手机应用里注册或登录，再回到这里登录：验证码会发到 Telegram 里。"
 
 #: ui/pages/login.slint:524
 msgid "Sent again — check Telegram"

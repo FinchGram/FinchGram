@@ -3692,6 +3692,14 @@ msgstr "유효하지 않은 전화번호입니다. 국가와 번호를 확인하
 msgid "This phone number is banned from Telegram."
 msgstr "이 전화번호는 Telegram에서 차단되었습니다."
 
+#: ui/pages/login.slint:28
+msgid ""
+"Telegram does not let this app make new accounts. Sign up with Telegram's "
+"mobile app first, then sign in here."
+msgstr ""
+"Telegram은 이 앱에서 새 계정을 만드는 것을 허용하지 않습니다. 먼저 Telegram "
+"모바일 앱에서 가입한 다음 여기에서 로그인하세요."
+
 #: ui/pages/login.slint:27
 msgid "Wrong code. Check it and try again."
 msgstr "코드가 올바르지 않습니다. 확인한 후 다시 시도하세요."
@@ -3768,6 +3776,22 @@ msgstr "전화번호로 로그인"
 msgid "We'll send a code to your Telegram app"
 msgstr "Telegram 앱으로 코드를 보내 드립니다"
 
+#: ui/pages/login.slint:384
+msgid "Sign up with your phone"
+msgstr "전화번호로 가입"
+
+#: ui/pages/login.slint:385
+msgid "Telegram sends a code to this number by SMS, then asks for your name"
+msgstr "Telegram이 이 번호로 SMS 코드를 보낸 다음 이름을 묻습니다"
+
+#: ui/pages/login.slint:432
+msgid "Don't have an account yet?"
+msgstr "아직 계정이 없으신가요?"
+
+#: ui/pages/login.slint:432
+msgid "Already have an account?"
+msgstr "이미 계정이 있으신가요?"
+
 #: ui/pages/login.slint:385 ui/pages/profile.slint:354
 #: ui/pages/login.slint:385 ui/pages/profile.slint:354
 msgid "Phone number"
@@ -3812,6 +3836,16 @@ msgstr "Fragment의 익명 번호로 보냈습니다"
 #: ui/pages/login.slint:507 ui/pages/login.slint:863
 msgid "Sent to {0}"
 msgstr "{0}에 보냈습니다"
+
+#: ui/pages/login.slint:556
+msgid ""
+"Telegram may send codes by SMS or call only to its own mobile apps. If none "
+"arrives, sign up or sign in with Telegram's mobile app first, then sign in "
+"here: the code then arrives in Telegram."
+msgstr ""
+"Telegram은 SMS나 전화로 보내는 코드를 자체 모바일 앱에만 보낼 수 있습니다. "
+"코드가 오지 않으면 먼저 Telegram 모바일 앱에서 가입하거나 로그인한 다음 "
+"여기에서 로그인하세요. 그러면 코드가 Telegram으로 옵니다."
 
 #: ui/pages/login.slint:524
 msgid "Sent again — check Telegram"
