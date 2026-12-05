@@ -1,6 +1,6 @@
 [package]
 name = "finchgram"
-version = "0.9.2"
+version = "0.9.3"
 edition = "2024"
 rust-version = "1.95"
 description = "FinchGram — an open-source Telegram desktop client with superpowers"
