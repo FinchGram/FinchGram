@@ -3801,19 +3801,22 @@ msgstr "電話番号でサインイン"
 msgid "We'll send a code to your Telegram app"
 msgstr "Telegram アプリにコードを送信します"
 
-#: ui/pages/login.slint:384
-msgid "Sign up with your phone"
-msgstr "電話番号で登録"
-
-#: ui/pages/login.slint:385
-msgid "Telegram sends a code to this number by SMS, then asks for your name"
-msgstr "Telegram がこの番号に SMS でコードを送信し、そのあと名前をたずねます"
-
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:431
 msgid "Don't have an account yet?"
 msgstr "アカウントをお持ちでないですか？"
 
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:469
+msgid ""
+"Telegram sends the code for a new account by SMS, and only to its own "
+"mobile apps. Sign up with Telegram's mobile app first, then sign in here: "
+"the code then arrives in Telegram."
+msgstr ""
+"Telegram は、新しいアカウントのコードを SMS "
+"で、自社のモバイルアプリにだけ送ります。先に Telegram "
+"のモバイルアプリで登録してから、ここでサインインしてください。コードは "
+"Telegram に届きます。"
+
+#: ui/pages/login.slint:475
 msgid "Already have an account?"
 msgstr "すでにアカウントをお持ちですか？"
 
@@ -3864,7 +3867,19 @@ msgstr "Fragment の匿名番号に送信しました"
 msgid "Sent to {0}"
 msgstr "{0} に送信しました"
 
-#: ui/pages/login.slint:556
+#: ui/pages/login.slint:599
+msgid ""
+"No Telegram account yet, or not signed in to it on any device? Then no code "
+"comes: Telegram sends codes by SMS only to its own mobile apps. Sign up or "
+"sign in there first, then sign in here."
+msgstr ""
+"Telegram "
+"のアカウントがまだない、またはどのデバイスでもサインインしていませんか？ "
+"その場合、コードは届きません。Telegram が SMS "
+"でコードを送るのは自社のモバイルアプリだけです。先にそちらで登録またはサイン"
+"インしてから、ここでサインインしてください。"
+
+#: ui/pages/login.slint:605
 msgid ""
 "Telegram may send codes by SMS or call only to its own mobile apps. If none "
 "arrives, sign up or sign in with Telegram's mobile app first, then sign in "

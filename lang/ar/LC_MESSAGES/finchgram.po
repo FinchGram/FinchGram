@@ -3888,19 +3888,21 @@ msgstr "تسجيل الدخول برقم هاتفك"
 msgid "We'll send a code to your Telegram app"
 msgstr "سنرسل رمزًا إلى تطبيق Telegram لديك"
 
-#: ui/pages/login.slint:384
-msgid "Sign up with your phone"
-msgstr "التسجيل برقم هاتفك"
-
-#: ui/pages/login.slint:385
-msgid "Telegram sends a code to this number by SMS, then asks for your name"
-msgstr "يرسل Telegram رمزًا إلى هذا الرقم في رسالة SMS، ثم يطلب اسمك"
-
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:431
 msgid "Don't have an account yet?"
 msgstr "ليس لديك حساب بعد؟"
 
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:469
+msgid ""
+"Telegram sends the code for a new account by SMS, and only to its own "
+"mobile apps. Sign up with Telegram's mobile app first, then sign in here: "
+"the code then arrives in Telegram."
+msgstr ""
+"يرسل Telegram رمز الحساب الجديد في رسالة SMS، وإلى تطبيقاته للهاتف المحمول "
+"فقط. أنشئ حسابك أولًا في تطبيق Telegram للهاتف المحمول، ثم سجّل الدخول هنا: "
+"عندها سيصلك الرمز في Telegram."
+
+#: ui/pages/login.slint:475
 msgid "Already have an account?"
 msgstr "لديك حساب بالفعل؟"
 
@@ -3949,7 +3951,17 @@ msgstr "تم الإرسال إلى رقمك المجهول على Fragment"
 msgid "Sent to {0}"
 msgstr "تم الإرسال إلى {0}"
 
-#: ui/pages/login.slint:556
+#: ui/pages/login.slint:599
+msgid ""
+"No Telegram account yet, or not signed in to it on any device? Then no code "
+"comes: Telegram sends codes by SMS only to its own mobile apps. Sign up or "
+"sign in there first, then sign in here."
+msgstr ""
+"ليس لديك حساب Telegram بعد، أو لم تسجّل الدخول إليه على أي جهاز؟ إذن لن "
+"يصلك أي رمز: يرسل Telegram الرموز عبر رسائل SMS إلى تطبيقاته للهاتف المحمول "
+"فقط. أنشئ حسابًا أو سجّل الدخول هناك أولًا، ثم سجّل الدخول هنا."
+
+#: ui/pages/login.slint:605
 msgid ""
 "Telegram may send codes by SMS or call only to its own mobile apps. If none "
 "arrives, sign up or sign in with Telegram's mobile app first, then sign in "

@@ -3857,20 +3857,21 @@ msgstr "Connectez-vous avec votre téléphone"
 msgid "We'll send a code to your Telegram app"
 msgstr "Nous enverrons un code à votre app Telegram"
 
-#: ui/pages/login.slint:384
-msgid "Sign up with your phone"
-msgstr "Inscrivez-vous avec votre téléphone"
-
-#: ui/pages/login.slint:385
-msgid "Telegram sends a code to this number by SMS, then asks for your name"
-msgstr ""
-"Telegram envoie un code par SMS à ce numéro, puis vous demande votre nom"
-
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:431
 msgid "Don't have an account yet?"
 msgstr "Pas encore de compte ?"
 
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:469
+msgid ""
+"Telegram sends the code for a new account by SMS, and only to its own "
+"mobile apps. Sign up with Telegram's mobile app first, then sign in here: "
+"the code then arrives in Telegram."
+msgstr ""
+"Telegram envoie le code d'un nouveau compte par SMS, et seulement à ses "
+"propres apps mobiles. Inscrivez-vous d'abord dans l'app mobile de Telegram, "
+"puis connectez-vous ici : le code arrivera alors dans Telegram."
+
+#: ui/pages/login.slint:475
 msgid "Already have an account?"
 msgstr "Vous avez déjà un compte ?"
 
@@ -3921,7 +3922,18 @@ msgstr "Envoyé à votre numéro anonyme sur Fragment"
 msgid "Sent to {0}"
 msgstr "Envoyé à {0}"
 
-#: ui/pages/login.slint:556
+#: ui/pages/login.slint:599
+msgid ""
+"No Telegram account yet, or not signed in to it on any device? Then no code "
+"comes: Telegram sends codes by SMS only to its own mobile apps. Sign up or "
+"sign in there first, then sign in here."
+msgstr ""
+"Pas encore de compte Telegram, ou connecté sur aucun appareil ? Alors aucun "
+"code n'arrive : Telegram n'envoie les codes par SMS qu'à ses propres apps "
+"mobiles. Inscrivez-vous ou connectez-vous d'abord là-bas, puis "
+"connectez-vous ici."
+
+#: ui/pages/login.slint:605
 msgid ""
 "Telegram may send codes by SMS or call only to its own mobile apps. If none "
 "arrives, sign up or sign in with Telegram's mobile app first, then sign in "

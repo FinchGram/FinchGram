@@ -5,8 +5,8 @@
 Everything FinchGram does today. The Terminal theme has a page of its own, [terminal.md](terminal.md); how the app is put together is in [architecture.md](architecture.md).
 
 - **Chats.** Log in with your phone number, the code and your two-step password, or by scanning a
-  QR code. Signing up for a new account starts from the same page; its code comes by SMS, which
-  Telegram may send only to its own mobile apps, so the account may have to be made there first.
+  QR code. A new account is made in Telegram's own mobile apps first: its code comes by SMS,
+  which Telegram sends only to them, and the login page says so.
   The chat list with Telegram's folders, pinned chats, unread counts and mentions; a search over
   everything (⌘K): your chats and contacts, public users, groups and channels by username, people
   by phone number, and messages; a search within a chat (⌘F); a view of your channels and one of

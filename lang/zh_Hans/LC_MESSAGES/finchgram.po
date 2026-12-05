@@ -3736,19 +3736,20 @@ msgstr "用手机号登录"
 msgid "We'll send a code to your Telegram app"
 msgstr "验证码将发送到你的 Telegram 应用"
 
-#: ui/pages/login.slint:384
-msgid "Sign up with your phone"
-msgstr "用手机号注册"
-
-#: ui/pages/login.slint:385
-msgid "Telegram sends a code to this number by SMS, then asks for your name"
-msgstr "Telegram 会用短信把验证码发到这个号码，然后请你填写名字"
-
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:431
 msgid "Don't have an account yet?"
 msgstr "还没有账号？"
 
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:469
+msgid ""
+"Telegram sends the code for a new account by SMS, and only to its own "
+"mobile apps. Sign up with Telegram's mobile app first, then sign in here: "
+"the code then arrives in Telegram."
+msgstr ""
+"新账号的验证码走短信，而 Telegram 只把短信发给它自己的手机应用。请先在 "
+"Telegram 的手机应用里注册，再回到这里登录：验证码会发到 Telegram 里。"
+
+#: ui/pages/login.slint:475
 msgid "Already have an account?"
 msgstr "已经有账号了？"
 
@@ -3797,7 +3798,16 @@ msgstr "已发送至你在 Fragment 上的匿名号码"
 msgid "Sent to {0}"
 msgstr "已发送至 {0}"
 
-#: ui/pages/login.slint:556
+#: ui/pages/login.slint:599
+msgid ""
+"No Telegram account yet, or not signed in to it on any device? Then no code "
+"comes: Telegram sends codes by SMS only to its own mobile apps. Sign up or "
+"sign in there first, then sign in here."
+msgstr ""
+"还没有 Telegram 账号，或者没有任何设备登录着它？那就不会有验证码：Telegram "
+"只把短信验证码发给它自己的手机应用。请先在那里注册或登录，再回到这里登录。"
+
+#: ui/pages/login.slint:605
 msgid ""
 "Telegram may send codes by SMS or call only to its own mobile apps. If none "
 "arrives, sign up or sign in with Telegram's mobile app first, then sign in "

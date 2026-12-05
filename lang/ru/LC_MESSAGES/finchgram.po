@@ -3848,19 +3848,21 @@ msgstr "Вход по номеру телефона"
 msgid "We'll send a code to your Telegram app"
 msgstr "Мы отправим код в ваше приложение Telegram"
 
-#: ui/pages/login.slint:384
-msgid "Sign up with your phone"
-msgstr "Регистрация по номеру телефона"
-
-#: ui/pages/login.slint:385
-msgid "Telegram sends a code to this number by SMS, then asks for your name"
-msgstr "Telegram отправит код по SMS на этот номер, а затем спросит ваше имя"
-
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:431
 msgid "Don't have an account yet?"
 msgstr "Ещё нет аккаунта?"
 
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:469
+msgid ""
+"Telegram sends the code for a new account by SMS, and only to its own "
+"mobile apps. Sign up with Telegram's mobile app first, then sign in here: "
+"the code then arrives in Telegram."
+msgstr ""
+"Код для нового аккаунта Telegram отправляет по SMS, и только в свои "
+"мобильные приложения. Сначала зарегистрируйтесь в мобильном приложении "
+"Telegram, а затем войдите здесь: тогда код придёт в Telegram."
+
+#: ui/pages/login.slint:475
 msgid "Already have an account?"
 msgstr "Уже есть аккаунт?"
 
@@ -3911,7 +3913,18 @@ msgstr "Отправлен на ваш анонимный номер на Fragme
 msgid "Sent to {0}"
 msgstr "Отправлен на {0}"
 
-#: ui/pages/login.slint:556
+#: ui/pages/login.slint:599
+msgid ""
+"No Telegram account yet, or not signed in to it on any device? Then no code "
+"comes: Telegram sends codes by SMS only to its own mobile apps. Sign up or "
+"sign in there first, then sign in here."
+msgstr ""
+"Ещё нет аккаунта Telegram или вы не вошли в него ни на одном устройстве? "
+"Тогда код не придёт: Telegram отправляет коды по SMS только в свои "
+"мобильные приложения. Сначала зарегистрируйтесь или войдите там, а затем "
+"войдите здесь."
+
+#: ui/pages/login.slint:605
 msgid ""
 "Telegram may send codes by SMS or call only to its own mobile apps. If none "
 "arrives, sign up or sign in with Telegram's mobile app first, then sign in "

@@ -3826,20 +3826,21 @@ msgstr "Entre com seu telefone"
 msgid "We'll send a code to your Telegram app"
 msgstr "Enviaremos um código para o seu app do Telegram"
 
-#: ui/pages/login.slint:384
-msgid "Sign up with your phone"
-msgstr "Cadastre-se com seu telefone"
-
-#: ui/pages/login.slint:385
-msgid "Telegram sends a code to this number by SMS, then asks for your name"
-msgstr ""
-"O Telegram envia um código por SMS para este número e depois pede seu nome"
-
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:431
 msgid "Don't have an account yet?"
 msgstr "Ainda não tem uma conta?"
 
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:469
+msgid ""
+"Telegram sends the code for a new account by SMS, and only to its own "
+"mobile apps. Sign up with Telegram's mobile app first, then sign in here: "
+"the code then arrives in Telegram."
+msgstr ""
+"O Telegram envia o código de uma conta nova por SMS, e apenas para seus "
+"próprios apps de celular. Cadastre-se primeiro no app do Telegram para "
+"celular e depois entre aqui: o código chegará então pelo Telegram."
+
+#: ui/pages/login.slint:475
 msgid "Already have an account?"
 msgstr "Já tem uma conta?"
 
@@ -3890,7 +3891,18 @@ msgstr "Enviado para o seu número anônimo no Fragment"
 msgid "Sent to {0}"
 msgstr "Enviado para {0}"
 
-#: ui/pages/login.slint:556
+#: ui/pages/login.slint:599
+msgid ""
+"No Telegram account yet, or not signed in to it on any device? Then no code "
+"comes: Telegram sends codes by SMS only to its own mobile apps. Sign up or "
+"sign in there first, then sign in here."
+msgstr ""
+"Ainda não tem conta no Telegram, ou não entrou nela em nenhum dispositivo? "
+"Então nenhum código chega: o Telegram envia códigos por SMS apenas para "
+"seus próprios apps de celular. Cadastre-se ou entre lá primeiro e depois "
+"entre aqui."
+
+#: ui/pages/login.slint:605
 msgid ""
 "Telegram may send codes by SMS or call only to its own mobile apps. If none "
 "arrives, sign up or sign in with Telegram's mobile app first, then sign in "

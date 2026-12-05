@@ -375,14 +375,14 @@ component CountryField {
     }
 }
 
-// Signing up is signing in with a number that has no account yet: Telegram asks for the name once
-// the code is right. The step reads as either, and its last line goes from one to the other.
+// Signing in begins with the phone number, and its last line is for who has no account yet
+// (SignUpNotice).
 component PhoneStep {
     VerticalLayout {
         spacing: 22px;
         StepTitle {
-            title: Login.signing-up ? @tr("Sign up with your phone") : @tr("Sign in with your phone");
-            hint: Login.signing-up ? @tr("Telegram sends a code to this number by SMS, then asks for your name") : @tr("We'll send a code to your Telegram app");
+            title: @tr("Sign in with your phone");
+            hint: @tr("We'll send a code to your Telegram app");
         }
         CountryField { }
         VerticalLayout {
@@ -416,8 +416,7 @@ component PhoneStep {
                 Login.submit-phone(Login.country.calling-code, phone.text);
             }
         }
-        // The QR code is confirmed on a device that is logged in: not for a new account.
-        if !Login.signing-up: Link {
+        Link {
             text: @tr("Sign in with QR code");
             icon: "qr-code";
             enabled: !Login.busy;
@@ -429,17 +428,17 @@ component PhoneStep {
             alignment: start;
             spacing: 6px;
             Text {
-                text: Login.signing-up ? @tr("Already have an account?") : @tr("Don't have an account yet?");
+                text: @tr("Don't have an account yet?");
                 color: Look.muted;
                 font-size: 14px;
                 vertical-alignment: center;
             }
             Link {
-                text: Login.signing-up ? @tr("Sign in") : @tr("Sign up");
+                text: @tr("Sign up");
                 enabled: !Login.busy;
                 clicked => {
                     Login.error = "";
-                    Login.signing-up = !Login.signing-up;
+                    Login.signing-up = true;
                 }
             }
         }
@@ -447,6 +446,46 @@ component PhoneStep {
         if Login.adding: Link {
             text: @tr("Back");
             enabled: !Login.busy;
+            clicked => {
+                Login.cancel-adding();
+            }
+        }
+    }
+}
+
+// "Sign up" has no form. Signing up would be the same road as signing in (a number without an
+// account, its code, then the name: SignUpStep), but the code for such a number goes by SMS, and
+// Telegram sends SMS codes to its own mobile apps only. An app that is not Telegram's is told that
+// the code went to Telegram, whether the number has an account or not, and nothing comes: an
+// error would say which numbers have accounts (TDLib's maintainers, github.com/tdlib/td issues
+// 2310, 2352 and 2775; core.telegram.org/api/auth, Code types). So this says where an account is
+// made. A developer asks Telegram for SMS at sms@telegram.org, "#enableSMS" in the subject: the
+// day FinchGram has it, a number without an account goes the whole road from the phone's step.
+component SignUpNotice {
+    VerticalLayout {
+        spacing: 22px;
+        StepTitle {
+            title: @tr("Sign up");
+            hint: @tr("Telegram sends the code for a new account by SMS, and only to its own mobile apps. Sign up with Telegram's mobile app first, then sign in here: the code then arrives in Telegram.");
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            Text {
+                text: @tr("Already have an account?");
+                color: Look.muted;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            Link {
+                text: @tr("Sign in");
+                clicked => {
+                    Login.signing-up = false;
+                }
+            }
+        }
+        if Login.adding: Link {
+            text: @tr("Back");
             clicked => {
                 Login.cancel-adding();
             }
@@ -520,9 +559,13 @@ component CodeField inherits Field {
     }
 }
 
-// A code by SMS or by call may never come: Telegram keeps those to its own mobile apps in some
-// conditions (core.telegram.org/api/auth, Code types), and a number without an account has no
-// other way to get one. The step says so under the code, and what to do then.
+// A code may never come, and Telegram sends no error then. An app that is not Telegram's is told
+// "sent to Telegram" for every number, also for one without an account or with no device signed
+// in, where there is nowhere for the code to go (see SignUpNotice): the step cannot know, so under
+// the code it says who gets none, and what to do then, as TDLib's maintainers ask of such apps
+// (github.com/tdlib/td/issues/2352). A code by SMS or by call, should Telegram ever name one to
+// this app, has its own words: those it keeps to its own mobile apps in some conditions
+// (core.telegram.org/api/auth, Code types).
 component CodeStep {
     property <bool> may-not-arrive: Login.delivery == CodeDelivery.sms || Login.delivery == CodeDelivery.call
         || Login.delivery == CodeDelivery.flash-call || Login.delivery == CodeDelivery.missed-call
@@ -551,6 +594,12 @@ component CodeStep {
         }
         if Login.error != "": ErrorLine {
             text: Login.error;
+        }
+        if Login.delivery == CodeDelivery.telegram: Paragraph {
+            text: @tr("No Telegram account yet, or not signed in to it on any device? Then no code comes: Telegram sends codes by SMS only to its own mobile apps. Sign up or sign in there first, then sign in here.");
+            color: Look.muted;
+            font-size: 13px;
+            line-height-factor: Look.leading(1.5);
         }
         if root.may-not-arrive: Paragraph {
             text: @tr("Telegram may send codes by SMS or call only to its own mobile apps. If none arrives, sign up or sign in with Telegram's mobile app first, then sign in here: the code then arrives in Telegram.");
@@ -1131,7 +1180,8 @@ export component LoginPage inherits PageFrame {
                     || AppState.telegram-state == TelegramState.wait-email-code
                     || AppState.telegram-state == TelegramState.wait-registration
                     || AppState.telegram-state == TelegramState.wait-premium-purchase: VerticalLayout {
-                    if Login.step == LoginStep.phone: PhoneStep { }
+                    if Login.step == LoginStep.phone && !Login.signing-up: PhoneStep { }
+                    if Login.step == LoginStep.phone && Login.signing-up: SignUpNotice { }
                     if Login.step == LoginStep.qr: QrStep { }
                     if Login.step == LoginStep.code: CodeStep { }
                     if Login.step == LoginStep.password: PasswordStep { }

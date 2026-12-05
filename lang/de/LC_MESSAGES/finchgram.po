@@ -3841,21 +3841,21 @@ msgstr "Mit deinem Telefon anmelden"
 msgid "We'll send a code to your Telegram app"
 msgstr "Wir senden einen Code an deine Telegram-App"
 
-#: ui/pages/login.slint:384
-msgid "Sign up with your phone"
-msgstr "Mit deinem Telefon registrieren"
-
-#: ui/pages/login.slint:385
-msgid "Telegram sends a code to this number by SMS, then asks for your name"
-msgstr ""
-"Telegram sendet einen Code per SMS an diese Nummer und fragt dann nach "
-"deinem Namen"
-
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:431
 msgid "Don't have an account yet?"
 msgstr "Noch keinen Account?"
 
-#: ui/pages/login.slint:432
+#: ui/pages/login.slint:469
+msgid ""
+"Telegram sends the code for a new account by SMS, and only to its own "
+"mobile apps. Sign up with Telegram's mobile app first, then sign in here: "
+"the code then arrives in Telegram."
+msgstr ""
+"Telegram sendet den Code für einen neuen Account per SMS, und nur an seine "
+"eigenen mobilen Apps. Registriere dich zuerst in der mobilen Telegram-App "
+"und melde dich dann hier an: Der Code kommt dann in Telegram an."
+
+#: ui/pages/login.slint:475
 msgid "Already have an account?"
 msgstr "Du hast schon einen Account?"
 
@@ -3906,7 +3906,17 @@ msgstr "An deine anonyme Nummer auf Fragment gesendet"
 msgid "Sent to {0}"
 msgstr "An {0} gesendet"
 
-#: ui/pages/login.slint:556
+#: ui/pages/login.slint:599
+msgid ""
+"No Telegram account yet, or not signed in to it on any device? Then no code "
+"comes: Telegram sends codes by SMS only to its own mobile apps. Sign up or "
+"sign in there first, then sign in here."
+msgstr ""
+"Noch keinen Telegram-Account, oder auf keinem Gerät angemeldet? Dann kommt "
+"kein Code: Telegram sendet Codes per SMS nur an seine eigenen mobilen Apps. "
+"Registriere dich oder melde dich zuerst dort an und melde dich dann hier an."
+
+#: ui/pages/login.slint:605
 msgid ""
 "Telegram may send codes by SMS or call only to its own mobile apps. If none "
 "arrives, sign up or sign in with Telegram's mobile app first, then sign in "
