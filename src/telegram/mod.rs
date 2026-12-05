@@ -23,8 +23,9 @@
 //!
 //! When finchgram-tdlib ends unexpectedly, the requests still waiting fail and it is started
 //! again: TDLib's database is on disk, so it carries on where it was. After a log out TDLib closes
-//! itself: with other accounts there, the account is gone, folders and all; the only account's
-//! fresh finchgram-tdlib is started for the next login.
+//! itself, and the account's two folders go with the files TDLib left in them
+//! ([`remove_folders`]): with other accounts there the slot is gone too; the only account's slot
+//! stays, and a fresh finchgram-tdlib is started in it for the next login.
 //!
 //! Everything here runs on the UI thread.
 
@@ -103,7 +104,10 @@ pub const ACCOUNTS_MAX: usize = 10;
 
 /// An account's place on disk, 1 … [`ACCOUNTS_MAX`]: 1 has the folders `tdlib` and `media_cache`
 /// and the Keychain key "tdlib", 2 has `tdlib-2`, `media_cache-2` and "tdlib-2", and so on
-/// ([`database_directory`]). A slot whose account is gone is free for the next one added.
+/// ([`database_directory`]). An account keeps its slot for as long as it is logged in, whichever
+/// accounts come and go beside it: the number is a place, not the account's turn in the list. A
+/// slot whose account is gone is free for the next one added, and the folders are one account's
+/// only: they go with it, and the next account in the slot begins with empty ones.
 pub type Slot = u32;
 
 /// An answer that is not what was asked for.
@@ -587,18 +591,12 @@ fn drop_slot(slot: Slot) {
 }
 
 /// finchgram-tdlib has ended after TDLib closed with other accounts there: the account is gone.
-/// Its folders go (TDLib emptied them), its slot is free, and another account comes to the front
-/// when it was the one there.
+/// Its folders go, its slot is free, and another account comes to the front when it was the one
+/// there.
 fn remove_account(slot: Slot) {
-    let test_dc = use_test_dc();
     CLIENTS.with(|clients| clients.borrow_mut().retain(|client| client.slot != slot));
     store::remove(slot);
-    if let Some(base) = dirs::data_dir() {
-        remove_folder(&base.join("FinchGram").join(database_folder(test_dc, slot)));
-    }
-    if let Some(documents) = dirs::document_dir() {
-        remove_folder(&documents.join("FinchGram").join(media_folder(test_dc, slot)));
-    }
+    remove_folders(slot);
     if slot == shown()
         && let Some(next) = slots().first().copied()
     {
@@ -606,6 +604,24 @@ fn remove_account(slot: Slot) {
     }
     accounts::refresh();
     bind_ai_access(0);
+}
+
+/// Both folders of a slot whose account logged out, with what is in them. At a log out TDLib
+/// destroys its database and nothing else (seen with 1.8.67): the photos, videos and files it
+/// downloaded stay in the media folder, and the profile photos and thumbnails in folders beside
+/// the database. Left there, they would lie among the files of the account that logs in next in
+/// this slot until someone cleared them by hand. Nothing wrong would show: TDLib takes a file
+/// that is there for one it is asked for only when name and size are the same and Telegram's
+/// hashes of it agree, and writes beside a name that is taken. But they are the photos of an
+/// account that logged out of this Mac. What the next account looks at is downloaded again.
+fn remove_folders(slot: Slot) {
+    let test_dc = use_test_dc();
+    if let Some(base) = dirs::data_dir() {
+        remove_folder(&base.join("FinchGram").join(database_folder(test_dc, slot)));
+    }
+    if let Some(documents) = dirs::document_dir() {
+        remove_folder(&documents.join("FinchGram").join(media_folder(test_dc, slot)));
+    }
 }
 
 fn remove_folder(folder: &std::path::Path) {
@@ -1040,18 +1056,7 @@ fn on_ended() {
     let ended = with_client(slot, |client| {
         let status = client.process.take().and_then(Process::reap);
         let waiting: Vec<Answer> = client.waiting.drain().map(|(_, on_answer)| on_answer).collect();
-        let next = if QUITTING.get() || client.failed {
-            Next::Nothing
-        } else if client.removed {
-            Next::Remove
-        } else if client.closed {
-            Next::StartAgain
-        } else if client.started.elapsed() >= RESTART_AFTER {
-            Next::StartAgainLater
-        } else {
-            Next::Fail
-        };
-        (status, waiting, next)
+        (status, waiting, Next::after(QUITTING.get(), client))
     });
     let Some((status, waiting, next)) = ended else { return };
     let status = status.map_or_else(|| "unknown".to_string(), |status| status.to_string());
@@ -1065,7 +1070,10 @@ fn on_ended() {
     match next {
         Next::Nothing => {}
         Next::Remove => remove_account(slot),
-        Next::StartAgain => launch(slot),
+        Next::StartAgain => {
+            remove_folders(slot);
+            launch(slot);
+        }
         Next::StartAgainLater => {
             set_state(slot, TelegramState::Starting);
             slint::Timer::single_shot(RESTART_DELAY, move || launch(slot));
@@ -1074,12 +1082,42 @@ fn on_ended() {
     }
 }
 
+/// What follows the end of an account's finchgram-tdlib.
+#[derive(Debug, PartialEq, Eq)]
 enum Next {
+    /// The app is quitting, or the account failed ([`fail`]): nothing, and what the account has
+    /// on disk stays.
     Nothing,
+    /// TDLib closed itself, which it does after a log out, with other accounts there: the account
+    /// goes, its slot and its folders ([`remove_account`]).
     Remove,
+    /// TDLib closed itself and this is the only account: its folders go ([`remove_folders`]), and
+    /// a fresh finchgram-tdlib is started in its slot for the next login.
     StartAgain,
+    /// It ended unexpectedly after running for a while: it is started again, with what is on disk.
     StartAgainLater,
+    /// It ended unexpectedly soon after it started: it is broken, and the app says so.
     Fail,
+}
+
+impl Next {
+    /// The order decides what is removed from the disk. TDLib closes as well when the app quits
+    /// and when an account failed, its input closed, with its database whole: an account that
+    /// failed because its database would not open (the key gone from the Keychain) keeps the
+    /// database, which is the user's to remove.
+    fn after(quitting: bool, client: &Client) -> Next {
+        if quitting || client.failed {
+            Next::Nothing
+        } else if client.removed {
+            Next::Remove
+        } else if client.closed {
+            Next::StartAgain
+        } else if client.started.elapsed() >= RESTART_AFTER {
+            Next::StartAgainLater
+        } else {
+            Next::Fail
+        }
+    }
 }
 
 /// Something is wrong with the account's finchgram-tdlib that starting again would not fix: show
@@ -1257,5 +1295,29 @@ mod tests {
         assert_eq!(media_folder(false, 1), "media_cache");
         assert_eq!(media_folder(false, 10), "media_cache-10");
         assert_eq!(media_folder(true, 2), "media_cache_test-2");
+    }
+
+    #[test]
+    fn folders_go_only_after_tdlib_closed_itself() {
+        let next = |quitting: bool, change: fn(&mut Client)| {
+            let mut client = Client::new(1, false);
+            change(&mut client);
+            Next::after(quitting, &client)
+        };
+        // TDLib closed itself, a log out: the only account's slot is started again with empty
+        // folders, and with other accounts there the account goes with its folders.
+        assert_eq!(next(false, |client| client.closed = true), Next::StartAgain);
+        assert_eq!(next(false, |client| (client.closed, client.removed) = (true, true)), Next::Remove);
+        // TDLib closes as well, its database whole, for an account that failed and for every
+        // account when the app quits: nothing of theirs is removed.
+        assert_eq!(next(false, |client| (client.closed, client.failed) = (true, true)), Next::Nothing);
+        assert_eq!(next(false, |client| (client.closed, client.removed, client.failed) = (true, true, true)), Next::Nothing);
+        assert_eq!(next(true, |client| client.closed = true), Next::Nothing);
+        assert_eq!(next(true, |client| (client.closed, client.removed) = (true, true)), Next::Nothing);
+        // One that ended without closing is started again with what it has on disk, or, when it
+        // had only just started, is said to be broken.
+        assert_eq!(next(false, |_| {}), Next::Fail);
+        let long_ago = |client: &mut Client| client.started = Instant::now().checked_sub(RESTART_AFTER).expect("up for half a minute");
+        assert_eq!(next(false, long_ago), Next::StartAgainLater);
     }
 }

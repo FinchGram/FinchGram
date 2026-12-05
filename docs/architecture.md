@@ -598,13 +598,30 @@ their chats, tabs and drafts for when they come back.
 
 - **Slots.** An account's place on disk is its slot, 1 … 10: slot 1 has `tdlib` and
   `media_cache`, slot 2 has `tdlib-2` and `media_cache-2`, and so on, each with a key in the
-  Keychain named like its database folder ("tdlib", "tdlib-2"). At the start every slot that has a
-  folder is started; the account in front is the one that was when the app last ran (`account` in
-  settings.toml). "Add account" takes the first free slot and shows the login page for it; an
-  account left before logging in is dropped, and a slot found empty at the start while other
-  accounts are there goes too. Logging out of an account while others are there removes it,
-  folders and all (TDLib emptied them); the only account's slot stays for the next login, as it
-  always did.
+  Keychain named like its database folder ("tdlib", "tdlib-2"). The number is a place, not the
+  account's turn in the list: an account keeps its slot for as long as it is logged in, whichever
+  accounts come and go beside it. At the start every slot that has a folder is started; the
+  account in front is the one that was when the app last ran (`account` in settings.toml). "Add
+  account" takes the first free slot and shows the login page for it; an account left before
+  logging in is dropped, and a slot found empty at the start while other accounts are there goes
+  too.
+- **A slot's folders are one account's.** At a log out TDLib destroys its database and nothing
+  else (seen with 1.8.67 run without a network: `db.sqlite` and `td.binlog` go, every other file
+  stays): the photos, videos and files it downloaded are still in the media folder, the profile
+  photos, thumbnails and stickers in folders beside the database. Left there, they would lie
+  among the files of the account that logs in next in the slot, until someone cleared them by
+  hand. So once TDLib has closed, the app removes both folders (`remove_folders`): with other
+  accounts there the slot goes with them; the only account's slot stays, and a fresh
+  finchgram-tdlib starts in it for the next login, which downloads again what it looks at. (Until
+  0.9.2 the only account's folders stayed as they were. What such a log out left is not looked
+  for: the user clears the folder.) Nothing else removes a folder. An account that failed (its
+  database's key gone from the Keychain) keeps both; they are the user's to remove, as the app
+  then says. A media folder whose database folder is gone (removed by hand then, say) stays for
+  the account that logs in there next: most often the same one, and TDLib takes a file that is
+  there for one it is asked for when name and size are the same and Telegram's hashes of it
+  agree. The app does not remove it on a guess of its own that no account uses it: where iCloud
+  keeps Documents in step between two Macs, it may be the cache of an account logged in on the
+  other.
 - **Context.** Which account a piece of code means is a matter of context (`telegram::context`):
   while a batch from one account's finchgram-tdlib is handled, `send` and `store::with` are that
   account's; at any other time (a click, a timer) they are the account in front's. Work an account
@@ -718,7 +735,8 @@ Settings keys are never renamed without a serde alias, and the Keychain items ke
    with random keys kept in the Keychain (The app's database, above).
 2. **Where downloaded files go**: settled on 2026-10-20: `~/Documents/FinchGram/media_cache`, where
    the user can see the folder and clear it (what is cleared is fetched again when looked at); no
-   size limit, by the maintainer's choice. What is fetched when, how a video plays while it
+   size limit, by the maintainer's choice. The folder is its account's and goes when the account
+   logs out (2026-12-04; Several accounts, above). What is fetched when, how a video plays while it
    downloads (since 2026-10-29), and what is to come (fetching ahead), is in
    [media-files.md](media-files.md).
 3. **Media playback** (the media center): voice messages (any format mpv reads), video, GIFs and animated stickers

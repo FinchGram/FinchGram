@@ -9,15 +9,23 @@ they are not, but the app fetches them late and shows that it waits.
 
 ## What is kept
 
-- TDLib downloads every file into a folder of its own under `~/Documents/FinchGram/media_cache/`:
-  `photos/`, `videos/`, `thumbnails/`, `animations/`, `profile_photos/` and so on (the
-  `files_directory` of setTdlibParameters, `src/telegram/mod.rs`); the database itself is in
-  `~/Library/Application Support/FinchGram/tdlib/`. Its file database is on (`use_file_database`), so
-  across starts TDLib knows what it has. A file is downloaded once; asked for again, it is there at
-  once.
-- Nothing is deleted. The app sets none of TDLib's storage options, and TDLib's own cleaner
-  (`use_storage_optimizer`) is off by default. The maintainer's Mac after ten days of use held
-  393 MB: 2028 photos (171 MB), 62 videos (159 MB), 662 thumbnails (8.4 MB).
+- TDLib downloads every file into a folder of its own, by kind. Photos, videos, GIFs, documents,
+  music and voice messages go under `~/Documents/FinchGram/media_cache/` (`photos/`, `videos/`,
+  `animations/`, `documents/` and so on: the `files_directory` of setTdlibParameters,
+  `src/telegram/mod.rs`). Thumbnails, profile photos, stickers, stories, and the files of secret
+  chats and self-destructing messages stay beside the database, in
+  `~/Library/Application Support/FinchGram/tdlib/` (`thumbnails/`, `profile_photos/` and so on:
+  TDLib's own division, `get_file_dir_type`). A second account has `media_cache-2` and `tdlib-2`,
+  and so on ([architecture.md](architecture.md), Several accounts). TDLib's file database is on
+  (`use_file_database`), so across starts it knows what it has. A file is downloaded once; asked
+  for again, it is there at once.
+- Nothing is deleted while the account is logged in. The app sets none of TDLib's storage options,
+  and TDLib's own cleaner (`use_storage_optimizer`) is off by default. The maintainer's Mac after
+  ten days of use held 393 MB: 2028 photos (171 MB), 62 videos (159 MB), 662 thumbnails (8.4 MB).
+- When the account logs out, both its folders go with what is in them (the only account's since
+  0.9.3; TDLib itself destroys only its database then, and leaves every file it downloaded): the
+  next account to log in there begins with empty folders ([architecture.md](architecture.md),
+  Several accounts).
 - In memory (`store.rs`), decoded pictures stay for the rows and the viewer: 200 pictures (no
   larger than 2048 on the longer side, `images.rs`), 1000 previews and 2048 avatars, the oldest
   dropped first.

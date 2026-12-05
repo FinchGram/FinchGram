@@ -8,13 +8,18 @@
 
 ## 留下什么
 
-- TDLib 把每个文件都下载到 `~/Documents/FinchGram/media_cache/` 里它自己的文件夹中：`photos/`、`videos/`、
-  `thumbnails/`、`animations/`、`profile_photos/` 等（setTdlibParameters 里的 `files_directory`，`src/telegram/mod.rs`）。
-  数据库本身在 `~/Library/Application Support/FinchGram/tdlib/`。
-  它的文件数据库是开着的（`use_file_database`），所以重启之后 TDLib 也知道自己有哪些文件。
+- TDLib 把每个文件按种类下载到它自己的文件夹里。照片、视频、GIF、文档、音乐和语音消息放在
+  `~/Documents/FinchGram/media_cache/` 下面（`photos/`、`videos/`、`animations/`、`documents/` 等：
+  setTdlibParameters 里的 `files_directory`，`src/telegram/mod.rs`）。缩略图、头像、贴纸、动态，还有私密聊天和
+  阅后即焚消息的文件留在数据库旁边，也就是 `~/Library/Application Support/FinchGram/tdlib/` 里
+  （`thumbnails/`、`profile_photos/` 等：这是 TDLib 自己的分法，`get_file_dir_type`）。第二个账号用
+  `media_cache-2` 和 `tdlib-2`，以此类推（[architecture.zh-Hans.md](architecture.zh-Hans.md)，“多账号”）。
+  TDLib 的文件数据库是开着的（`use_file_database`），所以重启之后它也知道自己有哪些文件。
   一个文件只下载一次；再要的时候立刻就有。
-- 什么都不删。app 没有设过 TDLib 的任何存储选项，TDLib 自带的清理器（`use_storage_optimizer`）默认关着。
+- 账号登录着的时候什么都不删。app 没有设过 TDLib 的任何存储选项，TDLib 自带的清理器（`use_storage_optimizer`）默认关着。
   维护者的 Mac 用了十天之后有 393 MB：2028 张照片（171 MB）、62 个视频（159 MB）、662 张缩略图（8.4 MB）。
+- 账号退出登录时，它的两个目录连同里面的东西一起删掉（唯一账号是 0.9.3 起；TDLib 自己那时只销毁数据库，下载过的文件一个都
+  不删）：下一个在这里登录的账号从空目录开始（[architecture.zh-Hans.md](architecture.zh-Hans.md)，“多账号”）。
 - 内存里（`store.rs`）给消息行和查看器留着解码好的图片：200 张图片（长边不超过 2048，`images.rs`）、
   1000 张预览图、2048 个头像，满了先丢最旧的。
 
