@@ -763,6 +763,7 @@ pub fn view(chat_id: i64, message_ids: Vec<i64>) {
         "source": { "@type": "messageSourceChatHistory" }, "force_read": false,
     });
     send(request, |answer| log_error("mark messages as seen", answer));
+    topics::seen(chat_id, &message_ids);
 }
 
 fn load_sponsored(chat_id: i64) {

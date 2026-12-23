@@ -153,6 +153,9 @@ pub struct Store {
     /// The account's number as people write it there ("+86 138 0013 2046"), once TDLib has said.
     pub my_phone: String,
     pub chats: HashMap<i64, api::Chat>,
+    /// Messages TDLib goes on counting as unread in chats that are read to their end, by chat
+    /// ([`Store::settle_unread`]).
+    overcounted: HashMap<i64, i32>,
     pub users: HashMap<i64, api::User>,
     pub basic_groups: HashMap<i64, api::BasicGroup>,
     pub supergroups: HashMap<i64, api::Supergroup>,
@@ -362,6 +365,7 @@ impl Store {
             my_bio: String::new(),
             my_phone: String::new(),
             chats: HashMap::new(),
+            overcounted: HashMap::new(),
             users: HashMap::new(),
             basic_groups: HashMap::new(),
             supergroups: HashMap::new(),
@@ -448,6 +452,7 @@ pub fn clear() {
         store.my_bio.clear();
         store.my_phone.clear();
         store.chats.clear();
+        store.overcounted.clear();
         store.users.clear();
         store.basic_groups.clear();
         store.supergroups.clear();
@@ -827,6 +832,7 @@ impl Store {
                 }
             }
             Update::NewChat { chat } => {
+                self.overcounted.remove(&chat.id);
                 self.chats.insert(chat.id, *chat);
                 self.dirty.chats = true;
                 // A forwarded message names the chat it came from.
@@ -887,9 +893,16 @@ impl Store {
                 }
             }
             Update::ChatReadInbox { chat_id, last_read_inbox_message_id, unread_count } => {
+                let mut too_many = self.overcounted.get(&chat_id).copied().unwrap_or(0);
+                if unread_count < too_many {
+                    // TDLib has counted anew.
+                    self.overcounted.remove(&chat_id);
+                    too_many = 0;
+                    followup = Followup::UnreadRecounted;
+                }
                 if let Some(chat) = self.chats.get_mut(&chat_id) {
                     chat.last_read_inbox_message_id = last_read_inbox_message_id;
-                    chat.unread_count = unread_count;
+                    chat.unread_count = unread_count - too_many;
                     self.dirty.chats = true;
                 }
             }
@@ -1087,11 +1100,16 @@ impl Store {
             }
             Update::ForumTopic { chat_id, forum_topic_id, is_pinned, last_read_inbox_message_id, unread_mention_count } => {
                 if let Some(topic) = self.topics.get_mut(&chat_id).and_then(|topics| topics.iter_mut().find(|topic| topic.info.forum_topic_id == forum_topic_id)) {
+                    // Its unread count and its place in the list are not in the update: once more
+                    // of it is read, or its pin changed, the topic is fetched anew. Not otherwise:
+                    // TDLib sends this update with every topic it fetches, and a fetch for each
+                    // would never end.
+                    if (topic.last_read_inbox_message_id, topic.is_pinned) != (last_read_inbox_message_id, is_pinned) {
+                        followup = Followup::TopicChanged { chat_id, topic_id: forum_topic_id };
+                    }
                     topic.is_pinned = is_pinned;
                     topic.last_read_inbox_message_id = last_read_inbox_message_id;
                     topic.unread_mention_count = unread_mention_count;
-                    // Its unread count is not in the update: the topic is fetched anew.
-                    followup = Followup::TopicChanged { chat_id, topic_id: forum_topic_id };
                 }
             }
             Update::DeleteMessages { chat_id, message_ids, is_permanent } => {
@@ -1496,6 +1514,28 @@ impl Store {
             .collect();
         chats.sort_by(|(_, a), (_, b)| compare(a, b, names.order, &names.name_order));
         chats.into_iter().map(|(chat, _)| chat).collect()
+    }
+
+    /// The chats `which` says were just marked read: one that is read up to its last message shows
+    /// no count any more. TDLib may keep one there: it takes a chat's count from Telegram as it
+    /// comes, and where it finds nothing left to read, it neither counts anew nor asks again until
+    /// a newer message is read. What it counts too many is taken off what it reports until then.
+    pub fn settle_unread(&mut self, which: impl Fn(&api::Chat) -> bool) {
+        for chat in self.chats.values_mut() {
+            let read_to_its_end = chat.last_message.as_ref().is_some_and(|last| chat.last_read_inbox_message_id >= last.id);
+            if chat.unread_count > 0 && read_to_its_end && which(chat) {
+                *self.overcounted.entry(chat.id).or_default() += std::mem::take(&mut chat.unread_count);
+                self.dirty.chats = true;
+            }
+        }
+    }
+
+    /// What TDLib counts too many in the main list: in all chats, and in those not muted.
+    pub fn overcount(&self) -> (i32, i32) {
+        let chats = self.overcounted.iter().filter_map(|(id, count)| Some((self.chats.get(id)?, *count)));
+        chats.filter(|(chat, _)| position(chat, ChatList::Main).is_some()).fold((0, 0), |(all, unmuted), (chat, count)| {
+            (all + count, if self.muted(chat) { unmuted } else { unmuted + count })
+        })
     }
 
     /// What a chat counts as unread for the order by unread messages: nothing when it is muted
@@ -2662,6 +2702,9 @@ pub enum Followup {
     DraftChanged { chat_id: i64 },
     /// The open supergroup's slow mode may have changed: the wait is counted anew (admin.rs).
     SlowModeChanged,
+    /// TDLib counted a chat anew after counting too many there ([`Store::settle_unread`]): the
+    /// unread count over all chats follows (notifications.rs).
+    UnreadRecounted,
 }
 
 /// What a message with a photo, a video or a GIF shows before it is played: the file with its
@@ -3073,6 +3116,89 @@ mod tests {
         store.apply(keyboard_update(None));
         assert_eq!(store.chats[&7].reply_markup_message_id, 0);
         assert!(matches!(store.keyboards.get(&7), Some(None)));
+    }
+
+    /// Chat 7 with its last message, as TDLib tells where it is read to and what it counts.
+    fn chat_read_to(last: i64, read_to: i64, unread: i32) -> api::Chat {
+        let mut chat = chat(7, 1);
+        chat.last_message = Some(Box::new(
+            serde_json::from_value(serde_json::json!({
+                "@type": "message", "id": last, "sender_id": { "@type": "messageSenderUser", "user_id": 99 }, "chat_id": 7,
+                "is_outgoing": false, "date": 1_790_000_000, "edit_date": 0,
+                "content": { "@type": "messageText", "text": { "@type": "formattedText", "text": "the last one", "entities": [] } }
+            }))
+            .expect("a message"),
+        ));
+        chat.last_read_inbox_message_id = read_to;
+        chat.unread_count = unread;
+        chat
+    }
+
+    /// All chats were marked read, and a group kept its "999+": it was read to its last message
+    /// already, with a count from Telegram that TDLib then neither counts anew nor asks for again.
+    #[test]
+    fn a_chat_marked_read_does_not_keep_the_count_tdlib_kept() {
+        let mut store = store();
+        store.chats.insert(7, chat_read_to(500, 500, 1200));
+        let reported = |store: &mut Store, read_to: i64, unread_count: i32| {
+            let followup = store.apply(Update::ChatReadInbox { chat_id: 7, last_read_inbox_message_id: read_to, unread_count });
+            (store.chats[&7].unread_count, matches!(followup, Followup::UnreadRecounted))
+        };
+
+        store.settle_unread(|_| true);
+        assert_eq!(store.chats[&7].unread_count, 0);
+        assert_eq!(store.overcount(), (1200, 1200), "taken off the count over all chats as well");
+        // Marked read once more: nothing is taken off twice.
+        store.settle_unread(|_| true);
+        assert_eq!(store.overcount(), (1200, 1200));
+
+        // TDLib counts on from there: only what came since is unread.
+        assert_eq!(reported(&mut store, 500, 1201), (1, false));
+        let settings = &mut store.chats.get_mut(&7).expect("the chat").notification_settings;
+        (settings.use_default_mute_for, settings.mute_for) = (false, i32::MAX);
+        assert_eq!(store.overcount(), (1200, 0), "a muted chat is not in the count without muted chats");
+
+        // Read to its end again: TDLib counts anew, and its count is the chat's from then on.
+        assert_eq!(reported(&mut store, 501, 0), (0, true));
+        assert_eq!(store.overcount(), (0, 0));
+        assert_eq!(reported(&mut store, 501, 3), (3, false));
+    }
+
+    #[test]
+    fn unread_messages_stay_unread_when_other_chats_are_marked_read() {
+        let left = |chat: api::Chat, marked: bool| {
+            let mut store = store();
+            store.chats.insert(7, chat);
+            store.settle_unread(|_| marked);
+            store.chats[&7].unread_count
+        };
+        assert_eq!(left(chat_read_to(500, 500, 1200), true), 0);
+        assert_eq!(left(chat_read_to(500, 500, 1200), false), 1200, "not one of the chats marked read");
+        assert_eq!(left(chat_read_to(500, 499, 1), true), 1, "a message came after the last one read");
+        let unknown = api::Chat { last_message: None, ..chat_read_to(500, 500, 1200) };
+        assert_eq!(left(unknown, true), 1200, "TDLib does not know its last message, and read nothing");
+    }
+
+    /// TDLib sends updateForumTopic with every topic it fetches. Each was answered with a fetch of
+    /// the topic, which brought the next: requests to Telegram without end, from the first change
+    /// in a group whose topics had been opened.
+    #[test]
+    fn a_topic_is_fetched_anew_when_more_of_it_is_read_and_not_for_the_fetch_itself() {
+        let mut store = store();
+        let topic = serde_json::json!({
+            "info": { "chat_id": 7, "forum_topic_id": 5, "name": "news", "icon": { "color": 0, "custom_emoji_id": "0" } },
+            "order": "1", "is_pinned": false, "unread_count": 3, "last_read_inbox_message_id": 100,
+        });
+        store.topics.insert(7, vec![serde_json::from_value(topic).expect("a topic")]);
+        let fetched = |store: &mut Store, last_read_inbox_message_id: i64, is_pinned: bool| {
+            let update = Update::ForumTopic { chat_id: 7, forum_topic_id: 5, is_pinned, last_read_inbox_message_id, unread_mention_count: 0 };
+            matches!(store.apply(update), Followup::TopicChanged { chat_id: 7, topic_id: 5 })
+        };
+        assert!(!fetched(&mut store, 100, false), "as it is known: it came with a fetch");
+        assert!(fetched(&mut store, 120, false), "more of it is read: its unread count is asked for");
+        assert!(!fetched(&mut store, 120, false), "and that fetch asks for no other");
+        assert!(fetched(&mut store, 120, true), "pinned: its place in the list is asked for");
+        assert!(!fetched(&mut store, 120, true));
     }
 
     #[test]

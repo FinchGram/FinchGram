@@ -442,7 +442,7 @@ pub(super) fn account_facts() -> Vec<AccountFacts> {
         clients
             .borrow()
             .iter()
-            .map(|client| AccountFacts { slot: client.slot, state: client.state, adding: client.adding, unread: client.unread })
+            .map(|client| AccountFacts { slot: client.slot, state: client.state, adding: client.adding, unread: unread_of(client) })
             .collect()
     })
 }
@@ -680,16 +680,23 @@ pub(super) fn discarding() -> bool {
     with_client(context(), |client| client.discarding).unwrap_or(false)
 }
 
-/// The account's unread messages in its main chat list: all, and those in chats that are not muted.
+/// The account's unread messages in its main chat list, as TDLib counts them: all, and those in
+/// chats that are not muted.
 pub(super) fn set_unread(unread: (i32, i32)) {
     with_client(context(), |client| client.unread = unread);
     accounts::changed();
 }
 
+/// The same without what TDLib counts too many (Store::settle_unread), as the chat list has it.
+fn unread_of(client: &Client) -> (i32, i32) {
+    let (all, unmuted) = store::with_slot(client.slot, |store| store.overcount()).unwrap_or_default();
+    ((client.unread.0 - all).max(0), (client.unread.1 - unmuted).max(0))
+}
+
 /// Every account's unread messages added up, counting muted chats or not (the Dock's number).
 pub(super) fn unread_sum(count_muted: bool) -> i32 {
     CLIENTS.with(|clients| {
-        clients.borrow().iter().map(|client| if count_muted { client.unread.0 } else { client.unread.1 }).fold(0i32, i32::saturating_add)
+        clients.borrow().iter().map(unread_of).map(|(all, unmuted)| if count_muted { all } else { unmuted }).fold(0i32, i32::saturating_add)
     })
 }
 
@@ -843,6 +850,7 @@ fn on_update(update: Update) {
             Some(Followup::TopicChanged { chat_id, topic_id }) => topics::topic_changed(chat_id, topic_id),
             Some(Followup::DraftChanged { chat_id }) => drafts::draft_changed(chat_id),
             Some(Followup::SlowModeChanged) => admin::slow_mode_changed(),
+            Some(Followup::UnreadRecounted) => notifications::recounted(),
             Some(Followup::ProtectionChanged) => conversation::protect_window(),
             Some(Followup::None) | None => {}
         },
@@ -1295,6 +1303,40 @@ mod tests {
         assert_eq!(media_folder(false, 1), "media_cache");
         assert_eq!(media_folder(false, 10), "media_cache-10");
         assert_eq!(media_folder(true, 2), "media_cache_test-2");
+    }
+
+    /// The Dock's number and the accounts' are TDLib's, without what it still counts in a chat
+    /// that is read (Store::settle_unread).
+    #[test]
+    fn the_docks_number_leaves_out_what_tdlib_counts_too_many() {
+        const SLOT: Slot = 1;
+        let chat: api::Chat = serde_json::from_value(json!({
+            "@type": "chat", "id": -7, "type": { "@type": "chatTypeBasicGroup", "basic_group_id": 7 }, "title": "a busy group",
+            "permissions": { "@type": "chatPermissions", "can_send_basic_messages": true },
+            "positions": [{ "@type": "chatPosition", "list": { "@type": "chatListMain" }, "order": "1", "is_pinned": false }],
+            "last_message": {
+                "@type": "message", "id": 500, "sender_id": { "@type": "messageSenderUser", "user_id": 99 }, "chat_id": -7,
+                "is_outgoing": false, "date": 1_790_000_000, "edit_date": 0,
+                "content": { "@type": "messageText", "text": { "@type": "formattedText", "text": "the last one", "entities": [] } }
+            },
+            "is_marked_as_unread": false, "unread_count": 1200, "last_read_inbox_message_id": 500,
+            "last_read_outbox_message_id": 0, "unread_mention_count": 0,
+            "notification_settings": { "@type": "chatNotificationSettings", "use_default_mute_for": true, "mute_for": 0 }
+        }))
+        .expect("a chat");
+        // 1200 unread in the group, and five in a muted chat.
+        CLIENTS.with(|clients| clients.borrow_mut().push(Client { unread: (1205, 1200), ..Client::new(SLOT, false) }));
+        store::add(SLOT);
+        store::with_slot(SLOT, |store| store.chats.insert(chat.id, chat));
+        assert_eq!((unread_sum(true), unread_sum(false)), (1205, 1200));
+
+        store::with_slot(SLOT, |store| store.settle_unread(|_| true));
+        assert_eq!((unread_sum(true), unread_sum(false)), (5, 0));
+        assert_eq!(account_facts()[0].unread, (5, 0));
+
+        // The group is read: TDLib's number for all chats comes before the group's own count.
+        with_client(SLOT, |client| client.unread = (5, 0));
+        assert_eq!((unread_sum(true), unread_sum(false)), (0, 0), "never below zero");
     }
 
     #[test]

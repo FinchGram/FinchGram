@@ -138,7 +138,11 @@ finchgram-tdlib   可执行文件旁边的一个独立程序，就像酷丸工�
   退出群组或频道（leaveChat）、删除和某个用户或机器人的聊天（deleteChatHistory，TDLib 允许时也可以同时删掉对方那边的）；
   拉黑、退出和删除都会先问一句，退出或删除后聊天的标签页随即关闭。
   文件夹的菜单（对它的标签页点右键，Workbench 里是对树里的标题行）把里面的聊天全部标为已读：
-  TDLib 把整个列表走一遍（readChatList），已读回执是真的。菜单里的"排序方式"决定所有文件夹里聊天的顺序，
+  TDLib 把整个列表走一遍（readChatList），已读回执是真的。TDLib 漏掉的两件事随后补上（`finish_reading`，聊天资料面板的
+  「标为已读」也走这里）：开了话题的群，Telegram 把每个话题的未读和群的未读分开记，TDLib 不读话题（tdlib/td#3782），
+  所以由 `topics.rs` 逐个标为已读，和 Telegram 官方应用一样；已经读到最后一条、却从 Telegram 带来一个未读数的聊天，
+  TDLib 会一直留着那个数，直到又读了更新的消息，在那之前聊天列表、Dock 图标和账号的未读数都不算它（`Store::settle_unread`）。
+  菜单里的"排序方式"决定所有文件夹里聊天的顺序，
   置顶的不参与，照 Telegram 的顺序留在最前：按最新消息（Telegram 自己的顺序）、按名称（按界面语言的习惯比较，
   用 macOS 自带的比较，中文按拼音、数字按大小，`platform::NameOrder`）、按未读（静音的聊天按没有未读算，
   和它灰色的角标一致）；所有文件夹共用一个选择，settings.toml 里的 `chat_order`，排序在 `store.rs` 的 chats_in。
@@ -224,7 +228,10 @@ finchgram-tdlib   可执行文件旁边的一个独立程序，就像酷丸工�
     消息、未读数、置顶和关闭。进入话题只显示这个话题的消息（getForumTopicHistory；`History::topic_id` 把别的话题的消息
     挡在外面），标题下面是「全部话题 / 话题名」；在里面发的消息带着话题（messageTopicForum）。关闭的话题不能发消息，
     输入框的位置是一行说明。新建话题填名称、选 Telegram 的图标之一（getForumTopicDefaultIcons，createForumTopic）。
-    跟着 updateForumTopicInfo 和 updateForumTopic 走，变了的话题整行重新取（getForumTopic），因为更新里没有未读数。
+    跟着 updateForumTopicInfo 和 updateForumTopic 走，有新消息或读到了更后面的话题整行重新取（getForumTopic），因为更新里没有
+    未读数；不是每个 updateForumTopic 都去取，TDLib 每取一次话题自己也会发一个。
+    在话题里看到的消息，除了告诉 Telegram 聊天读到了哪里，还要单独告诉它这个话题读到了哪里
+    （messageSourceForumTopicHistory）：读了一个，另一个并不会跟着已读。
     话题的图标是它自定义表情对应的 emoji，综合话题是「#」。
   - 圆形视频消息（messageVideoNote）：180 px 的圆，里面是静帧、播放按钮和时长；点击就地播放，用的是和查看器同一个
     播放器（`viewer.rs`：Conversation.round-playing 指着这条消息时画面是 Viewer.frame），播放时外圈是强调色；

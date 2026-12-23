@@ -150,6 +150,13 @@ pub fn unread_changed(list: ChatList, unread: i32, unmuted: i32) {
     }
 }
 
+/// What TDLib counts too many changed (Store::settle_unread): the Dock icon and the list of
+/// accounts leave it out.
+pub fn recounted() {
+    super::accounts::changed();
+    show_unread_count();
+}
+
 /// After each batch from TDLib: a chat a click on a notification asked for, once it is known.
 pub fn open_wanted() {
     let Some((slot, chat_id)) = WANTED.get() else { return };

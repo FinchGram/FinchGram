@@ -14,9 +14,9 @@ use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::Slot;
-use super::api::ChatList;
+use super::api::{Chat, ChatList};
 use super::{Error, send};
-use super::{actions, conversation, store};
+use super::{actions, conversation, notifications, store, topics};
 use crate::settings::{self, Settings};
 use crate::{ActionNotice, ChatOrder, Chats, MainWindow};
 
@@ -133,10 +133,28 @@ fn order_for_settings(order: ChatOrder) -> settings::ChatOrder {
 
 /// Every chat of a folder (index into the pages' folders: All chats, or one of the account's own)
 /// read, as Telegram's own apps do it: TDLib goes through the list and reads each chat
-/// (readChatList), so the read receipts are the real ones.
+/// (readChatList), so the read receipts are the real ones; [`finish_reading`] does the rest.
 fn mark_all_read(folder: i32) {
     let Some(list) = store::with(|store| store.folder_list(usize::try_from(folder).unwrap_or(0))) else { return };
-    send(json!({ "@type": "readChatList", "chat_list": list.to_json() }), |answer| log_error("mark a folder as read", answer));
+    send(json!({ "@type": "readChatList", "chat_list": list.to_json() }), move |answer| {
+        if answer.is_ok() {
+            finish_reading(|chat| store::position(chat, list).is_some());
+        }
+        log_error("mark a folder as read", answer);
+    });
+}
+
+/// TDLib has read the chats `which` says to their end, but for two things: the topics of groups
+/// with topics, which are read here (topics.rs), and a count it keeps where it finds nothing left
+/// to read, which the pages leave out from now on (Store::settle_unread).
+pub(super) fn finish_reading(which: impl Fn(&Chat) -> bool) {
+    let forums = store::with(|store| {
+        store.settle_unread(&which);
+        store.chats.values().filter(|chat| which(chat) && store.is_forum(chat)).map(|chat| chat.id).collect::<Vec<_>>()
+    });
+    store::refresh();
+    notifications::recounted();
+    topics::read_all(forums.unwrap_or_default());
 }
 
 // ---- Telegram's own actions on a chat ---------------------------------------------------------------

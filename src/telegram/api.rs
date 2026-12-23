@@ -1154,10 +1154,17 @@ pub enum MessageTopic {
 
 // ---- forum topics -----------------------------------------------------------------------------
 
-/// getForumTopics' answer: a page of a group's topics, newest activity first.
+/// getForumTopics' answer: a page of a group's topics, newest activity first, and where the next
+/// page starts.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ForumTopics {
     pub topics: Vec<ForumTopic>,
+    #[serde(default)]
+    pub next_offset_date: i32,
+    #[serde(default)]
+    pub next_offset_message_id: i64,
+    #[serde(default)]
+    pub next_offset_forum_topic_id: i32,
 }
 
 #[derive(Debug, Clone, Deserialize)]

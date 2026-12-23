@@ -5,10 +5,12 @@
 //! send there goes with the topic (messageTopicForum). A closed topic takes no messages: the pages
 //! say so in place of the composer. A new topic takes a name and one of Telegram's icons
 //! (getForumTopicDefaultIcons, createForumTopic). TDLib tells of changes (updateForumTopicInfo,
-//! updateForumTopic); a changed topic's row is fetched whole (getForumTopic), as its unread
-//! count is not in the updates.
+//! updateForumTopic); the row of a topic with a new message, or read further, is fetched whole
+//! (getForumTopic), as its unread count is not in the updates. What is read of a topic is told
+//! apart from what is read of its group: with the messages seen in it, and for every topic when
+//! the group is marked read.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::api::{self, ForumTopic, ForumTopicInfo, ForumTopics};
@@ -77,11 +79,7 @@ fn load_topics(chat_id: i64) {
     if !asked {
         return;
     }
-    let request = json!({
-        "@type": "getForumTopics", "chat_id": chat_id, "query": "", "offset_date": 0, "offset_message_id": 0,
-        "offset_forum_topic_id": 0, "limit": TOPICS,
-    });
-    send(request, move |answer| {
+    send(page_request(chat_id, FIRST_PAGE), move |answer| {
         let topics = match answer.map(serde_json::from_value::<ForumTopics>) {
             Ok(Ok(topics)) => Some(topics.topics),
             Ok(Err(err)) => {
@@ -105,6 +103,18 @@ fn load_topics(chat_id: i64) {
         });
         store::refresh();
     });
+}
+
+/// Where a page of a group's topics starts, as getForumTopics takes it: a date, a message and a
+/// topic.
+type Offset = (i32, i64, i32);
+const FIRST_PAGE: Offset = (0, 0, 0);
+
+fn page_request(chat_id: i64, (date, message_id, topic_id): Offset) -> Value {
+    json!({
+        "@type": "getForumTopics", "chat_id": chat_id, "query": "", "offset_date": date, "offset_message_id": message_id,
+        "offset_forum_topic_id": topic_id, "limit": TOPICS,
+    })
 }
 
 /// Pinned topics first, then the newest activity first, as Telegram's apps list them.
@@ -170,6 +180,84 @@ pub fn topic_json(chat_id: i64) -> serde_json::Value {
         Some(topic_id) => json!({ "@type": "messageTopicForum", "forum_topic_id": topic_id }),
         None => serde_json::Value::Null,
     }
+}
+
+// ---- what is read -------------------------------------------------------------------------
+
+/// Read every topic of `groups`, one group after another, each topic up to its last message.
+/// Telegram keeps what is read of a topic apart from what is read of its group, and TDLib reads
+/// the group alone (readChatList, viewMessages from the chat's history; tdlib/td#3782): its topics
+/// would stay unread for Telegram and for its own apps, which go through them like this too.
+pub fn read_all(mut groups: Vec<i64>) {
+    if let Some(chat_id) = groups.pop() {
+        read_page(chat_id, FIRST_PAGE, groups);
+    }
+}
+
+/// Read the topics of one page, then the next page's; after the last page, the other `groups`.
+fn read_page(chat_id: i64, offset: Offset, groups: Vec<i64>) {
+    send(page_request(chat_id, offset), move |answer| {
+        let next = match answer.map(serde_json::from_value::<ForumTopics>) {
+            Ok(Ok(page)) => {
+                for message_id in page.topics.iter().filter_map(unread_up_to) {
+                    read(chat_id, &[message_id]);
+                }
+                next_page(offset, &page)
+            }
+            Ok(Err(err)) => {
+                eprintln!("telegram: cannot read a group's topics: {err}");
+                None
+            }
+            Err(Error::Stopped) => return,
+            Err(err) => {
+                eprintln!("telegram: cannot ask for a group's topics: {err}");
+                None
+            }
+        };
+        match next {
+            Some(next) => read_page(chat_id, next, groups),
+            None => read_all(groups),
+        }
+    });
+}
+
+/// The message a topic is read with: its last, when anything in it is unread.
+fn unread_up_to(topic: &ForumTopic) -> Option<i64> {
+    topic.last_message.as_ref().filter(|_| topic.unread_count > 0).map(|message| message.id)
+}
+
+/// Where the page after `page` starts, itself asked for from `offset`. TDLib does not say which
+/// page is the last: the one after it is empty.
+fn next_page(offset: Offset, page: &ForumTopics) -> Option<Offset> {
+    let next = (page.next_offset_date, page.next_offset_message_id, page.next_offset_forum_topic_id);
+    (!page.topics.is_empty() && next != offset).then_some(next)
+}
+
+/// Messages of a chat were seen (conversation.rs): the topic open in it is read with them.
+pub fn seen(chat_id: i64, message_ids: &[i64]) {
+    let in_topic = store::with(|store| store.histories.get(&chat_id).map(|history| in_open_topic(history, message_ids))).flatten().unwrap_or_default();
+    if !in_topic.is_empty() {
+        read(chat_id, &in_topic);
+    }
+}
+
+/// Those of `message_ids` that others wrote in the topic open in a chat; none without a topic.
+fn in_open_topic(history: &History, message_ids: &[i64]) -> Vec<i64> {
+    let Some(topic_id) = history.topic_id else { return Vec::new() };
+    let written_there = |id: &i64| history.messages.get(id).is_some_and(|message| !message.is_outgoing && message.forum_topic_id() == Some(topic_id));
+    message_ids.iter().copied().filter(written_there).collect()
+}
+
+/// Messages of one topic, read: the topic with them, up to the newest.
+fn read(chat_id: i64, message_ids: &[i64]) {
+    let request = json!({
+        "@type": "viewMessages", "chat_id": chat_id, "message_ids": message_ids,
+        "source": { "@type": "messageSourceForumTopicHistory" }, "force_read": true,
+    });
+    send(request, |answer| match answer {
+        Ok(_) | Err(Error::Stopped) => {}
+        Err(err) => eprintln!("telegram: cannot mark a topic as read: {err}"),
+    });
 }
 
 // ---- a new topic --------------------------------------------------------------------------
@@ -285,6 +373,62 @@ mod tests {
         sort(&mut topics);
         let ids: Vec<i32> = topics.iter().map(|topic| topic.info.forum_topic_id).collect();
         assert_eq!(ids, [3, 2, 1]);
+    }
+
+    fn message(id: i64, topic_id: i32, is_outgoing: bool) -> api::Message {
+        serde_json::from_value(json!({
+            "@type": "message", "id": id, "sender_id": { "@type": "messageSenderUser", "user_id": 99 }, "chat_id": -1,
+            "is_outgoing": is_outgoing, "date": 1_790_000_000, "edit_date": 0,
+            "topic_id": { "@type": "messageTopicForum", "forum_topic_id": topic_id },
+            "content": { "@type": "messageText", "text": { "@type": "formattedText", "text": "words", "entities": [] } }
+        }))
+        .expect("a message")
+    }
+
+    /// A group marked read: every topic with something unread is read up to its last message, a
+    /// page at a time, until TDLib has no more.
+    #[test]
+    fn every_unread_topic_is_read_page_after_page() {
+        let with_last = |id: i32, unread_count: i32, last: Option<i64>| ForumTopic {
+            unread_count,
+            last_message: last.map(|last| Box::new(message(last, id, false))),
+            ..topic(id, 1, false)
+        };
+        // Where the next page starts, as TDLib names it.
+        let mut page: ForumTopics = serde_json::from_value(json!({
+            "@type": "forumTopics", "total_count": 5, "topics": [],
+            "next_offset_date": 1_790_000_000, "next_offset_message_id": 400, "next_offset_forum_topic_id": 3,
+        }))
+        .expect("a page");
+        page.topics = vec![with_last(1, 1200, Some(500)), with_last(2, 0, Some(450)), with_last(3, 7, Some(400)), with_last(4, 2, None)];
+        assert_eq!(page.topics.iter().filter_map(unread_up_to).collect::<Vec<_>>(), [500, 400]);
+
+        let second = (1_790_000_000, 400, 3);
+        assert_eq!(next_page(FIRST_PAGE, &page), Some(second));
+        let request = page_request(-1, second);
+        assert_eq!(
+            (&request["offset_date"], &request["offset_message_id"], &request["offset_forum_topic_id"]),
+            (&json!(1_790_000_000), &json!(400), &json!(3))
+        );
+        assert_eq!(next_page(second, &page), None, "a page that leads to itself is not asked for forever");
+        let after_the_last: ForumTopics = serde_json::from_value(json!({
+            "@type": "forumTopics", "total_count": 5, "topics": [],
+            "next_offset_date": 0, "next_offset_message_id": 0, "next_offset_forum_topic_id": 0,
+        }))
+        .expect("an empty page");
+        assert_eq!(next_page(second, &after_the_last), None);
+    }
+
+    #[test]
+    fn messages_seen_in_a_topic_read_that_topic_alone() {
+        let mut history = History { topic_id: Some(5), ..History::default() };
+        for message in [message(10, 5, false), message(11, 5, true), message(12, 6, false), message(13, 5, false)] {
+            history.messages.insert(message.id, message);
+        }
+        // Not our own, not another topic's, not one that is not here.
+        assert_eq!(in_open_topic(&history, &[10, 11, 12, 13, 14]), [10, 13]);
+        history.topic_id = None;
+        assert!(in_open_topic(&history, &[10, 11, 12, 13, 14]).is_empty(), "no topic is open");
     }
 
     /// A topic was open in a group with topics; then a plain group came to the front. What is

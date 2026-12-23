@@ -607,7 +607,12 @@ fn mark_read(chat_id: i64) {
     let last = store::with(|store| store.chats.get(&chat_id).and_then(|chat| chat.last_message.as_ref().map(|message| message.id))).flatten();
     if let Some(message_id) = last {
         let request = json!({ "@type": "viewMessages", "chat_id": chat_id, "message_ids": [message_id], "source": null, "force_read": true });
-        send(request, |answer| log("mark the chat read", answer));
+        send(request, move |answer| {
+            if answer.is_ok() {
+                super::chats::finish_reading(|chat| chat.id == chat_id);
+            }
+            log("mark the chat read", answer);
+        });
     }
     send(json!({ "@type": "toggleChatIsMarkedAsUnread", "chat_id": chat_id, "is_marked_as_unread": false }), |answer| log("take the unread mark off", answer));
 }

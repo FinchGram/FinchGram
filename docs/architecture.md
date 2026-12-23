@@ -248,6 +248,12 @@ profile are pages the three share (`ui/pages/`), in the theme's colours, type an
   deleted closes its tab.
   A folder's menu (a right click on its tab, or on its header in Workbench's tree) marks every
   chat of it as read: TDLib goes through the list (readChatList), and the read receipts are real.
+  Two things TDLib leaves out are done after it (`finish_reading`, which "Mark as read" in the
+  chat's info panel goes through as well). It does not read the topics of a group with topics,
+  which Telegram counts apart from the group (tdlib/td#3782): `topics.rs` reads each, as
+  Telegram's own apps do. And a chat that is read to its last message, but came from Telegram with
+  a count, keeps that count in TDLib until a newer message is read: the lists, the Dock icon and
+  the accounts' counts leave it out until then (`Store::settle_unread`).
   Its Sort by orders every folder's chats under the pinned ones, which keep Telegram's order: by
   the newest message (Telegram's own order), by name (as the UI language orders names: macOS's
   own comparison in that locale, so Chinese by pinyin and digits by their value,
@@ -335,8 +341,11 @@ profile are pages the three share (`ui/pages/`), in the theme's colours, type an
     goes with the topic (messageTopicForum). A closed topic takes no messages, and a line says so
     in place of the composer. A new topic takes a name and one of Telegram's icons
     (getForumTopicDefaultIcons, createForumTopic). updateForumTopicInfo and updateForumTopic are
-    followed, and a changed topic's row is fetched whole (getForumTopic), since its unread count
-    is not in the updates. A topic's icon is its custom emoji's emoji, "#" for the general one.
+    followed, and the row of a topic with a new message, or read further, is fetched whole
+    (getForumTopic), since its unread count is not in the updates; not for every updateForumTopic,
+    which TDLib sends with each topic it fetches as well. What is seen in a topic is told to Telegram for the topic
+    (messageSourceForumTopicHistory) beside the chat: the one does not read the other. A topic's
+    icon is its custom emoji's emoji, "#" for the general one.
   - Round video messages (messageVideoNote): a 180 px circle with the still, the play button and
     the length; a click plays it in place through the same player as the viewer (`viewer.rs`:
     the frame is Viewer.frame while Conversation.round-playing names the message), with the ring
