@@ -890,6 +890,65 @@ fn info_sections() -> Vec<InfoSection> {
     ]
 }
 
+/// The shared media of a large group in the longest words (French): its three tabs are wider than
+/// the panel, so they take a second line, in the panel and on the page they open, and each is there
+/// to click. The points are inside the tabs in each theme's picture.
+fn long_tabs(ui: &MainWindow, window: &Canvas, name: &dyn Fn(&str) -> String) {
+    let tabs = [("Photos et vidéos", "112,208"), ("Fichiers", "31,312"), ("Liens", "15,540")];
+    let theme = ui.global::<AppState>().get_theme();
+    let info = ui.global::<ChatInfo>();
+    let page = ui.global::<InfoPage>();
+    let picked = Rc::new(std::cell::Cell::new(-1));
+    let click_each = |points: [(f32, f32); 3], picture: &str| {
+        for (tab, (x, y)) in (0..).zip(points) {
+            click(window, x, y);
+            assert_eq!(picked.replace(-1), tab, "{}: a click on tab {tab}", name(picture));
+        }
+        window.dispatch_event(WindowEvent::PointerExited);
+    };
+
+    let mut shared = info_sections().into_iter().find(|section| section.shared).expect("the shared media");
+    shared.tabs = model(tabs.map(|(label, _)| label.into()).to_vec());
+    shared.counts = model(tabs.map(|(_, count)| count.into()).to_vec());
+    info.set_sections(model(vec![shared]));
+    save(window, &name("chat-info-tabs"));
+    info.on_run({
+        let picked = picked.clone();
+        move |id| picked.set(id.strip_prefix("media-").and_then(|tab| tab.parse().ok()).unwrap_or(-1))
+    });
+    click_each(
+        match theme {
+            Theme::Workbench => [(1056.0, 354.0), (1162.0, 354.0), (1236.0, 354.0)],
+            Theme::Broadsheet => [(1050.0, 358.0), (1176.0, 358.0), (1014.0, 388.0)],
+            Theme::Terminal => [(1066.0, 178.0), (1040.0, 196.0), (1168.0, 196.0)],
+        },
+        "chat-info-tabs",
+    );
+    info.on_run(|_| {});
+
+    page.set_tabs(model(tabs.map(|(label, count)| InfoTab { label: label.into(), count: count.into() }).to_vec()));
+    page.set_title("Shared Media".into());
+    page.set_kind(InfoPageKind::Media);
+    page.set_tab(0);
+    page.set_open(true);
+    save(window, &name("info-media-tabs"));
+    page.on_pick_tab({
+        let picked = picked.clone();
+        move |tab| picked.set(tab)
+    });
+    click_each(
+        match theme {
+            Theme::Workbench => [(1066.0, 146.0), (1210.0, 146.0), (1130.0, 173.0)],
+            Theme::Broadsheet => [(1050.0, 106.0), (1186.0, 106.0), (1014.0, 146.0)],
+            Theme::Terminal => [(1056.0, 94.0), (1206.0, 94.0), (1016.0, 110.0)],
+        },
+        "info-media-tabs",
+    );
+    page.on_pick_tab(|_| {});
+    page.set_open(false);
+    page.set_kind(InfoPageKind::None);
+}
+
 /// The info panel's pages (the design's round 14) in its place, with made-up content: the shared
 /// media's three tabs, all members, a group that hides its members, auto-delete a member may not
 /// change, the mute's length and exceptions.
@@ -3009,6 +3068,7 @@ fn draw_every_page(window: Canvas) {
                 save(&window, &name("chat-info"));
                 info.set_cursor(SharedString::new());
                 info_pages(&ui, &window, &name);
+                long_tabs(&ui, &window, &name);
                 info.set_open(false);
             }
             // The toolbox from the logo (the seventh round), with two downloads on their way:

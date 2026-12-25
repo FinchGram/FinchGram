@@ -213,29 +213,32 @@ component Section inherits Rectangle {
             padding-bottom: 6px;
             spacing: 10px;
             opacity: root.item.grey ? 0.42 : 1;
-            HorizontalLayout {
-                alignment: start;
-                spacing: 14px;
-                for tab[index] in root.item.tabs: VerticalLayout {
-                    spacing: 3px;
-                    HorizontalLayout {
-                        spacing: 4px;
-                        Text {
-                            text: tab;
-                            font-size: 14px;
-                            font-weight: index == 0 ? 600 : 400;
-                            color: index == 0 ? P.text : P.muted;
+            // Wider than the panel (long words, large counts), the tabs go on in a second line.
+            FlexboxLayout {
+                spacing-horizontal: 14px;
+                spacing-vertical: 6px;
+                for tab[index] in root.item.tabs: Rectangle {
+                    VerticalLayout {
+                        spacing: 3px;
+                        HorizontalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: tab;
+                                font-size: 14px;
+                                font-weight: index == 0 ? 600 : 400;
+                                color: index == 0 ? P.text : P.muted;
+                            }
+                            if root.item.counts[index] != "": Text {
+                                text: root.item.counts[index];
+                                font-size: 11px;
+                                color: P.faint;
+                                vertical-alignment: center;
+                            }
                         }
-                        if root.item.counts[index] != "": Text {
-                            text: root.item.counts[index];
-                            font-size: 11px;
-                            color: P.faint;
-                            vertical-alignment: center;
+                        Rectangle {
+                            height: 2px;
+                            background: index == 0 ? P.accent : transparent;
                         }
-                    }
-                    Rectangle {
-                        height: 2px;
-                        background: index == 0 ? P.accent : transparent;
                     }
                     TouchArea {
                         mouse-cursor: pointer;
@@ -332,6 +335,7 @@ export component InfoPanel inherits Rectangle {
     if ChatManage.open: ManagePanel { look: BroadsheetManage.look; }
     if InfoPage.open && !ChatManage.open: InfoPagePanel { look: BroadsheetManage.look; }
     if !ChatManage.open && !InfoPage.open: Flickable {
+        content-width: self.width;
         content-height: body.preferred-height;
         body := VerticalLayout {
             width: parent.width;

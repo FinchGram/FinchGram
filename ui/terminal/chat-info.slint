@@ -170,9 +170,9 @@ component Section inherits VerticalLayout {
         color: P.faint;
         overflow: elide;
     }
-    if root.item.shared: HorizontalLayout {
-        alignment: start;
-        spacing: 6px;
+    // Wider than the panel (long words, large counts), the tabs go on in a second line.
+    if root.item.shared: FlexboxLayout {
+        spacing-horizontal: 6px;
         opacity: root.item.grey ? 0.42 : 1;
         for tab[index] in root.item.tabs: T {
             text: (index == 0 ? "" : "│ ") + tab + (root.item.counts[index] != "" ? " " + root.item.counts[index] : "");
@@ -273,6 +273,7 @@ export component InfoPanel inherits Rectangle {
     if ChatManage.open: ManagePanel { look: TerminalManage.look; }
     if InfoPage.open && !ChatManage.open: InfoPagePanel { look: TerminalManage.look; }
     if !ChatManage.open && !InfoPage.open: Flickable {
+        content-width: self.width;
         content-height: body.preferred-height;
         body := VerticalLayout {
             width: parent.width;

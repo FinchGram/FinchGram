@@ -423,6 +423,7 @@ export component InfoPanel inherits Rectangle {
         }
         Flickable {
             vertical-stretch: 1;
+            content-width: self.width;
             content-height: body.preferred-height;
             body := VerticalLayout {
                 width: parent.width;

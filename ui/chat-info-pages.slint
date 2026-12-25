@@ -182,14 +182,16 @@ component TabBar inherits Rectangle {
     height: row.preferred-height;
     border-radius: plain ? 0px : 7px;
     background: plain ? transparent : look.hover;
-    row := HorizontalLayout {
+    // Wider than the panel (long words, large counts), the tabs go on in a second line.
+    row := FlexboxLayout {
         padding: root.plain ? 0px : 3px;
-        spacing: root.look.brackets ? 6px : root.look.sec-rule ? 16px : 3px;
+        spacing-horizontal: root.look.brackets ? 6px : root.look.sec-rule ? 16px : 3px;
+        spacing-vertical: root.look.brackets ? 0px : root.look.sec-rule ? 6px : 3px;
         alignment: root.plain ? start : stretch;
         for tab[index] in InfoPage.tabs: tab-box := Rectangle {
             property <bool> on: index == InfoPage.tab;
             horizontal-stretch: root.plain ? 0 : 1;
-            min-width: words.preferred-width + (root.plain ? 0px : 12px);
+            min-width: words.preferred-width + (root.plain ? 0px : 8px);
             height: words.preferred-height + (root.look.brackets ? 0px : root.look.sec-rule ? 6px : 8px);
             border-radius: 5px;
             background: self.on && !root.plain ? root.look.card : transparent;
@@ -799,6 +801,7 @@ export component InfoPagePanel inherits Rectangle {
         }
         Flickable {
             vertical-stretch: 1;
+            content-width: self.width;
             content-height: body.preferred-height;
             body := VerticalLayout {
                 width: parent.width;
