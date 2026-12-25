@@ -19,7 +19,7 @@ use base64::Engine;
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 
-use super::api::{self, Chat, ChatList, ChatType, Message, MessageContent as M, MessageReplyTo, MessageSender, StickerFormat, TextEntityType, UserType};
+use super::api::{self, Chat, ChatList, ChatType, Message, MessageContent as M, MessageReplyTo, MessageSender, StickerFormat, TextEntityType, User};
 use super::store::{self, Names, Store};
 use super::{Error, send, Slot};
 use crate::mcp::tools::{Activity, ActivityKind, Content, Outcome, ToolCall};
@@ -930,7 +930,7 @@ fn kind_of(store: &Store, chat: &Chat) -> &'static str {
     match chat.kind {
         ChatType::Private { user_id } if user_id == store.my_id => "saved_messages",
         ChatType::Private { user_id } => {
-            if store.users.get(&user_id).is_some_and(|user| user.kind == UserType::Bot) { "bot" } else { "private" }
+            if store.users.get(&user_id).is_some_and(User::is_bot) { "bot" } else { "private" }
         }
         ChatType::BasicGroup { .. } | ChatType::Supergroup { is_channel: false, .. } => "group",
         ChatType::Supergroup { is_channel: true, .. } => "channel",

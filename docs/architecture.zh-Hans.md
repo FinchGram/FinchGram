@@ -281,7 +281,9 @@ finchgram-tdlib   可执行文件旁边的一个独立程序，就像酷丸工�
     它的窄栏本来就列着）logo 上有一个点；钉住的工具的点画在它自己的图标上。
   - 聊天资料面板（`chat_info.rs`，设计的“聊天资料”一轮）：⌘I 或头部的侧栏图标（Terminal 是「[chat info]」）在消息
     右侧展开一栏，并排挤压消息、不盖住（左侧列表先让位到 220px），三套主题都有，开关状态跨聊天、跨重启记住
-    （settings.toml 里的 `chat_info_open`）。开头是头像、名字和状态，然后是资料（用户的手机号、用户名和简介；
+    （settings.toml 里的 `chat_info_open`）。开头是头像、名字和状态，下面是聊天内搜索；这个账号自己的机器人
+    （userTypeBot 的 can_be_edited）还有「更换头像」：单独打开下面管理页的裁剪页，裁好后发 setBotProfilePhoto。
+    然后是资料（用户的手机号、用户名和简介；
     机器人或群的描述；公开群的链接；getUserFullInfo、getSupergroupFullInfo、getBasicGroupFullInfo）、设置（通知、
     静音时长、置顶、所在文件夹、标为已读：带 force_read 的 viewMessages、自动删除）、共享内容（三个标签带数量，
     getChatMessageCount；下面是最新的九张照片和视频）、群的前五位成员（getSupergroupMembers；点一下打开和他的私聊）、

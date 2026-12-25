@@ -1155,7 +1155,7 @@ impl Store {
             ChatType::Private { user_id } | ChatType::Secret { user_id } => {
                 if user_id == self.my_id {
                     ChatKind::Saved
-                } else if self.users.get(&user_id).is_some_and(|user| user.kind == UserType::Bot) {
+                } else if self.users.get(&user_id).is_some_and(api::User::is_bot) {
                     ChatKind::Bot
                 } else {
                     ChatKind::User
@@ -2635,7 +2635,7 @@ impl Store {
 
 /// A person's status, as the pages say it: online, when they were last seen, or a bot.
 pub fn user_status(user: &api::User) -> (Status, Moment) {
-    if user.kind == UserType::Bot {
+    if user.is_bot() {
         return (Status::Bot, Moment::default());
     }
     match user.status {

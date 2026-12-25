@@ -11,7 +11,8 @@
 //! (signatures, the discussion group). What the user may not do is drawn faded, with a lock;
 //! what Telegram refuses is said at the top of the section it was asked in. A basic group is
 //! made a supergroup when something only a supergroup has is asked of it (a username, slow mode,
-//! …), as Telegram's own apps do.
+//! …), as Telegram's own apps do. The crop page also stands by itself, for the photo of a bot the
+//! account owns (the info panel's Change photo): a picture picked, cropped, and the panel again.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -90,15 +91,27 @@ struct Crop {
 
 /// The photo just sent, shown in the chat's photo's place until Telegram's new one is here: the
 /// picture, and the chat's photo (its small file) when it was sent.
-struct NewPhoto {
-    image: Image,
+pub(super) struct NewPhoto {
+    pub image: Image,
     before: Option<i32>,
+}
+
+impl NewPhoto {
+    /// Whether it still stands in for the chat's photo as it is `now` (its small file, and
+    /// whether that is downloaded).
+    pub fn stands_for(&self, now: Option<(i32, bool)>) -> bool {
+        now.map(|(id, _)| id) == self.before || now.is_some_and(|(_, here)| !here)
+    }
 }
 
 #[derive(Default)]
 struct State {
     /// The chat managed; 0 for none (the page is shut).
     chat_id: i64,
+    /// The chat is with a bot of the account's own, whose photo alone is changed here: its user
+    /// id. The crop page is all there is then, from the moment a picture is picked; Back, Cancel
+    /// and Use give the panel back.
+    bot: Option<i64>,
     /// Counted up at each opening, so that an answer about an earlier one is let go.
     lookups: u64,
     page: Page,
@@ -270,19 +283,20 @@ pub fn connect(ui: &MainWindow) {
     manage.on_toggle_right(|id| toggle_right(&id));
     manage.on_dismiss_admin(dismiss_admin);
     manage.on_use_photo(use_photo);
-    manage.on_cancel_crop(|| {
-        STATE.with(|state| {
-            let mut state = state.borrow_mut();
-            state.crop = None;
-            state.page = Page::Main;
-        });
-        refresh();
-    });
+    manage.on_cancel_crop(back);
     manage.on_pick_photo(pick_photo);
 }
 
 fn is_open() -> bool {
     STATE.with(|state| state.borrow().chat_id != 0)
+}
+
+/// Whether there is a page to see: a bot's has none while its picture is being picked.
+fn is_shown() -> bool {
+    STATE.with(|state| {
+        let state = state.borrow();
+        state.chat_id != 0 && (state.bot.is_none() || state.crop.is_some())
+    })
 }
 
 fn chat_id() -> i64 {
@@ -333,6 +347,25 @@ pub fn open() {
     refresh();
 }
 
+/// Change photo in the info panel of a bot the account owns (chat_info.rs): a picture from the
+/// system's file panel, then the crop page by itself, in the panel's place.
+pub fn change_bot_photo() {
+    let Some((chat_id, user_id)) = store::with(|store| {
+        let chat = store.chats.get(&store.open?)?;
+        let ChatType::Private { user_id } = chat.kind else { return None };
+        store.users.get(&user_id)?.is_own_bot().then_some((chat.id, user_id))
+    })
+    .flatten() else {
+        return;
+    };
+    STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        let lookups = state.lookups + 1;
+        *state = State { chat_id, bot: Some(user_id), lookups, ..State::default() };
+    });
+    pick_photo();
+}
+
 /// The page shuts: the info panel shows again.
 pub fn close() {
     STATE.with(|state| {
@@ -345,13 +378,22 @@ pub fn close() {
     });
     CHECK_TIMER.with(Timer::stop);
     TITLE_TIMER.with(Timer::stop);
-    with_ui(|ui| ui.global::<ChatManage>().set_open(false));
+    with_ui(|ui| {
+        let manage = ui.global::<ChatManage>();
+        manage.set_open(false);
+        // The picture picked is let go with the page.
+        manage.set_source(Image::default());
+    });
 }
 
-/// Back, or Esc: a subpage goes back to the main one, the main one gives the panel back.
+/// Back, Esc, or Cancel under the crop: a subpage goes back to the main one, the main one gives
+/// the panel back, and so does a bot's crop page, which has no main one.
 fn back() {
-    let main = STATE.with(|state| state.borrow().page == Page::Main);
-    if main {
+    let last = STATE.with(|state| {
+        let state = state.borrow();
+        state.page == Page::Main || state.bot.is_some()
+    });
+    if last {
         close();
         return;
     }
@@ -367,7 +409,7 @@ fn back() {
 
 /// Esc while the page shows: one step back. False when it does not show.
 pub(super) fn escape() -> bool {
-    if !is_open() {
+    if !is_shown() {
         return false;
     }
     back();
@@ -621,6 +663,20 @@ fn refresh() {
         manage.set_open(false);
         return;
     }
+    // A bot's photo: the crop page alone, once there is a picture to crop.
+    let bot = STATE.with(|state| {
+        let state = state.borrow();
+        state.bot.map(|_| state.crop.as_ref().map(|crop| crop.image.clone()))
+    });
+    if let Some(picture) = bot {
+        manage.set_open(picture.is_some());
+        if let Some(picture) = picture {
+            manage.set_page(ManagePage::Crop);
+            manage.set_title(words.invoke_change_photo());
+            manage.set_source(picture);
+        }
+        return;
+    }
     let (facts, member_rows, candidate_rows, discussion_names) = STATE.with(|state| {
         let state = state.borrow();
         store::with(|store| {
@@ -676,7 +732,7 @@ fn refresh() {
         manage.set_description(state.description.clone().into());
         manage.set_initial(initial(&state.title));
         let (picture, has_picture) = match &state.new_photo {
-            Some(new) if facts.photo.map(|(id, _)| id) == new.before || facts.photo.is_some_and(|(_, here)| !here) => (new.image.clone(), true),
+            Some(new) if new.stands_for(facts.photo) => (new.image.clone(), true),
             _ => (facts.picture.clone(), facts.has_picture),
         };
         manage.set_picture(picture);
@@ -1876,19 +1932,21 @@ fn pick_photo() {
         super::in_context(slot, || {
             crate::images::load(path.clone(), move |image| {
                 super::in_context(slot, || {
-                    if lookups != self::lookups() {
+                    // The page shut while the file panel was open, or shows another chat.
+                    if lookups != self::lookups() || !is_open() {
                         return;
                     }
                     // Said, not let go: a file the panel offered that turns out to be no picture.
                     let Some(image) = image else {
                         let mut words = SharedString::new();
                         with_ui(|ui| words = ui.global::<ManageWords>().invoke_cannot_read_picture());
-                        STATE.with(|state| {
+                        let bot = STATE.with(|state| {
                             let mut state = state.borrow_mut();
                             state.crop = None;
                             state.page = Page::Main;
+                            state.bot
                         });
-                        set_error("profile", words.to_string());
+                        photo_failed(bot, words.to_string());
                         return;
                     };
                     let size = image.size();
@@ -1911,7 +1969,8 @@ fn pick_photo() {
     });
 }
 
-/// Use: the frame's part of the picture, cropped square and scaled, becomes the chat's photo.
+/// Use: the frame's part of the picture, cropped square and scaled, becomes the chat's photo, or
+/// the bot's.
 fn use_photo() {
     let Some((path, width, height)) = STATE.with(|state| state.borrow().crop.as_ref().map(|crop| (crop.path.clone(), crop.width, crop.height))) else { return };
     let (zoom, ox, oy) = {
@@ -1924,50 +1983,86 @@ fn use_photo() {
     };
     let lookups = lookups();
     let slot = super::context();
-    let chat_id = chat_id();
     std::thread::spawn(move || {
         let result = crop_file(&path, width, height, zoom, ox, oy);
         let _ = slint::invoke_from_event_loop(move || {
             super::in_context(slot, || {
-                if lookups != self::lookups() {
+                // Shut or cancelled meanwhile, or Use was clicked twice.
+                if lookups != self::lookups() || STATE.with(|state| state.borrow().crop.is_none()) {
                     if let Ok((cropped, _)) = &result {
                         let _ = std::fs::remove_file(cropped);
                     }
                     return;
                 }
                 match result {
-                    Ok((cropped, pixels)) => {
-                        // The page shows the new photo at once; Telegram's takes its place once here.
-                        let before = store::with(|store| store.chats.get(&chat_id).and_then(|chat| chat.photo.as_ref().map(|photo| photo.small.id))).flatten();
-                        STATE.with(|state| {
-                            let mut state = state.borrow_mut();
-                            state.crop = None;
-                            state.page = Page::Main;
-                            state.errors.remove("profile");
-                            state.new_photo = Some(NewPhoto { image: Image::from_rgba8(pixels), before });
-                        });
-                        let request = json!({
-                            "@type": "setChatPhoto", "chat_id": chat_id,
-                            "photo": { "@type": "inputChatPhotoStatic", "photo": { "@type": "inputFileLocal", "path": cropped.as_str() } },
-                        });
-                        send(request, move |answer| {
-                            // TDLib answers once the photo is up and set (or refused): the file is done.
-                            let _ = std::fs::remove_file(&cropped);
-                            if lookups != self::lookups() {
-                                return;
-                            }
-                            if let Err(Error::Telegram { message, .. }) = answer {
-                                STATE.with(|state| state.borrow_mut().new_photo = None);
-                                set_error("profile", errors::explain(&message));
-                            }
-                        });
-                        refresh();
-                    }
-                    Err(err) => set_error("profile", err),
+                    Ok((cropped, pixels)) => send_photo(cropped, Image::from_rgba8(pixels)),
+                    Err(err) => photo_failed(STATE.with(|state| state.borrow().bot), err),
                 }
             });
         });
     });
+}
+
+/// The photo cropped into the file `cropped` goes to Telegram. The new one shows at once, on the
+/// page or, for a bot, in the info panel, which is back; Telegram's takes its place once here.
+fn send_photo(cropped: String, image: Image) {
+    let (chat_id, bot, lookups) = STATE.with(|state| {
+        let state = state.borrow();
+        (state.chat_id, state.bot, state.lookups)
+    });
+    let before = store::with(|store| store.chats.get(&chat_id).and_then(|chat| chat.photo.as_ref().map(|photo| photo.small.id))).flatten();
+    let new_photo = NewPhoto { image, before };
+    if bot.is_some() {
+        close();
+        super::chat_info::show_photo(chat_id, Some(new_photo));
+    } else {
+        STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            state.crop = None;
+            state.page = Page::Main;
+            state.errors.remove("profile");
+            state.new_photo = Some(new_photo);
+        });
+        refresh();
+    }
+    send(photo_request(chat_id, bot, &cropped), move |answer| {
+        // TDLib answers once the photo is up and set (or refused): the file is done.
+        let _ = std::fs::remove_file(&cropped);
+        let Err(err) = answer else { return };
+        // It was not set: the photo there was shows again.
+        if bot.is_some() {
+            super::chat_info::show_photo(chat_id, None);
+        } else if lookups == self::lookups() {
+            STATE.with(|state| state.borrow_mut().new_photo = None);
+            refresh();
+        } else {
+            return;
+        }
+        if let Error::Telegram { message, .. } = err {
+            photo_failed(bot, errors::explain(&message));
+        }
+    });
+}
+
+/// The request that makes the picture in the file `cropped` the photo of the chat, or of the bot:
+/// setChatPhoto takes groups and channels alone.
+fn photo_request(chat_id: i64, bot: Option<i64>, cropped: &str) -> Value {
+    let photo = json!({ "@type": "inputChatPhotoStatic", "photo": { "@type": "inputFileLocal", "path": cropped } });
+    match bot {
+        Some(user_id) => json!({ "@type": "setBotProfilePhoto", "bot_user_id": user_id, "photo": photo }),
+        None => json!({ "@type": "setChatPhoto", "chat_id": chat_id, "photo": photo }),
+    }
+}
+
+/// What went wrong with the photo: said at the top of the profile section, or for a bot, whose
+/// crop page has none, for a moment where the window says such things.
+fn photo_failed(bot: Option<i64>, message: String) {
+    if bot.is_some() {
+        refresh();
+        actions::show_failure(&message);
+    } else {
+        set_error("profile", message);
+    }
 }
 
 /// The square the frame shows of the picture at `zoom`, with the picture's overflow placed by
@@ -2030,6 +2125,55 @@ mod tests {
         assert!(!is_open());
         assert_eq!(lookups(), 3);
         assert!(STATE.with(|state| state.borrow().page == Page::Main));
+    }
+
+    /// A bot of our own: nothing shows while its picture is being picked, so Esc is not the
+    /// page's; then the crop page, which one Back leaves altogether.
+    #[test]
+    fn a_bots_crop_page_shows_with_its_picture_and_closes_in_one_step() {
+        STATE.with(|state| *state.borrow_mut() = State { chat_id: 7, bot: Some(7), ..State::default() });
+        assert!(is_open() && !is_shown());
+        assert!(!escape(), "there is no page yet");
+        assert!(is_open(), "the picture may still come");
+
+        let crop = || Crop { path: PathBuf::new(), image: Image::default(), width: 1200, height: 800 };
+        STATE.with(|state| *state.borrow_mut() = State { chat_id: 7, bot: Some(7), page: Page::Crop, crop: Some(crop()), ..State::default() });
+        assert!(is_shown());
+        assert!(escape());
+        assert!(!is_open());
+
+        // A group's crop page goes back to its main one.
+        STATE.with(|state| *state.borrow_mut() = State { chat_id: -7, page: Page::Crop, crop: Some(crop()), ..State::default() });
+        back();
+        assert!(is_open());
+        assert!(STATE.with(|state| state.borrow().page == Page::Main && state.borrow().crop.is_none()));
+        close();
+    }
+
+    #[test]
+    fn a_new_photo_stands_in_until_telegrams_is_downloaded() {
+        let new = NewPhoto { image: Image::default(), before: Some(31) };
+        assert!(new.stands_for(Some((31, true))), "Telegram has not said yet");
+        assert!(new.stands_for(Some((41, false))), "Telegram's is not downloaded");
+        assert!(!new.stands_for(Some((41, true))));
+        assert!(!new.stands_for(None), "taken away since");
+        // The chat's first photo.
+        let first = NewPhoto { image: Image::default(), before: None };
+        assert!(first.stands_for(None));
+        assert!(first.stands_for(Some((41, false))));
+        assert!(!first.stands_for(Some((41, true))));
+    }
+
+    /// As td_api.tl has them (TDLib 1.8.67): a bot's photo is asked for by its user id.
+    #[test]
+    fn a_bots_photo_is_asked_for_by_another_request() {
+        let request = photo_request(7, Some(7), "/tmp/photo.jpg");
+        assert_eq!(request["@type"], "setBotProfilePhoto");
+        assert_eq!(request["bot_user_id"], 7);
+        assert_eq!(request["photo"]["@type"], "inputChatPhotoStatic");
+        assert_eq!(request["photo"]["photo"], json!({ "@type": "inputFileLocal", "path": "/tmp/photo.jpg" }));
+        let request = photo_request(-7, None, "/tmp/photo.jpg");
+        assert_eq!((&request["@type"], &request["chat_id"]), (&json!("setChatPhoto"), &json!(-7)));
     }
 
     #[test]

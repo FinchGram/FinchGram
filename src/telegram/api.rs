@@ -379,6 +379,17 @@ pub struct User {
     pub kind: UserType,
 }
 
+impl User {
+    pub fn is_bot(&self) -> bool {
+        matches!(self.kind, UserType::Bot { .. })
+    }
+
+    /// A bot of the account's own: it may change the bot's photo (setBotProfilePhoto).
+    pub fn is_own_bot(&self) -> bool {
+        matches!(self.kind, UserType::Bot { can_be_edited: true })
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Usernames {
     pub active_usernames: Vec<String>,
@@ -396,7 +407,11 @@ pub enum UserType {
     #[serde(rename = "userTypeRegular")]
     Regular,
     #[serde(rename = "userTypeBot")]
-    Bot,
+    Bot {
+        /// The account owns the bot.
+        #[serde(default)]
+        can_be_edited: bool,
+    },
     #[serde(rename = "userTypeDeleted")]
     Deleted,
     #[serde(other)]
@@ -2596,10 +2611,21 @@ mod tests {
         )
         .unwrap();
         let Update::User { user } = update else { panic!("not a user") };
-        assert_eq!(user.kind, UserType::Bot);
+        assert!(user.is_bot());
+        assert!(!user.is_own_bot(), "BotFather is Telegram's");
         assert!(user.verification_status.is_some_and(|status| status.is_verified));
         assert_eq!(user.usernames.map(|names| names.active_usernames), Some(vec!["BotFather".to_string()]));
         assert!(user.profile_photo.is_none(), "a user without a photo");
+
+        // A bot the account made: its owner may change it.
+        let user = |kind: &str| -> User {
+            let json = format!(r#"{{"@type":"user","id":8,"first_name":"Orders","last_name":"","phone_number":"","status":{{"@type":"userStatusEmpty"}},"type":{kind}}}"#);
+            serde_json::from_str(&json).unwrap()
+        };
+        assert!(user(r#"{"@type":"userTypeBot","can_be_edited":true,"can_join_groups":true}"#).is_own_bot());
+        assert!(user(r#"{"@type":"userTypeBot"}"#).is_bot());
+        let person = user(r#"{"@type":"userTypeRegular"}"#);
+        assert!(!person.is_bot() && !person.is_own_bot());
     }
 
     #[test]

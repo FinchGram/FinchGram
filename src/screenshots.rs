@@ -1473,6 +1473,50 @@ fn bots(ui: &MainWindow, window: &Canvas, name: &dyn Fn(&str) -> String) {
     conversation.set_keyboard_placeholder(SharedString::new());
     conversation.set_keyboard_hidden(false);
     conversation.set_menu_button(SharedString::new());
+
+    // The info panel of a bot of our own: its photo to change, beside the search. A click there
+    // asks for it (the point is inside it in each theme's picture).
+    {
+        let info = ui.global::<ChatInfo>();
+        info.set_quick(model(vec![
+            info_row("q-search", InfoRowKind::Action, "magnifying-glass", "Search", "s"),
+            info_row("q-photo", InfoRowKind::Action, "camera", "Change photo", "c"),
+        ]));
+        info.set_sections(model(vec![
+            info_section("info", "Info", vec![
+                InfoRow { value: "@groupbuy_bot".into(), ..info_row("uname", InfoRowKind::Info, "at", "Username · t.me/groupbuy_bot", "") },
+                InfoRow { value: "Orders, invoices and deliveries of the group buy.".into(), ..info_row("desc", InfoRowKind::Info, "info", "Description", "") },
+            ]),
+            info_section("settings", "Settings", vec![
+                InfoRow { on: true, ..info_row("notif", InfoRowKind::Toggle, "bell", "Notifications", "m") },
+                info_row("mutefor", InfoRowKind::Nav, "clock", "Mute duration & exceptions", ""),
+                info_row("pin", InfoRowKind::Toggle, "push-pin", "Pin chat", "p"),
+                InfoRow { value: "Not in any folder".into(), ..info_row("folders", InfoRowKind::Nav, "folder-simple", "Add to folder", "f") },
+            ]),
+            info_section("actions", "Actions", vec![
+                InfoRow { danger: true, ..info_row("block", InfoRowKind::Action, "prohibit", "Block bot", "b") },
+                InfoRow { danger: true, ..info_row("report", InfoRowKind::Action, "flag", "Report", "x") },
+                InfoRow { danger: true, ..info_row("clear", InfoRowKind::Action, "broom", "Clear history", "") },
+                InfoRow { danger: true, ..info_row("del", InfoRowKind::Action, "trash", "Delete chat", "d") },
+            ]),
+        ]));
+        info.set_open(true);
+        save(window, &name("bot-info"));
+        let asked = Rc::new(std::cell::RefCell::new(String::new()));
+        info.on_run({
+            let asked = asked.clone();
+            move |id| *asked.borrow_mut() = id.to_string()
+        });
+        let (x, y) = match ui.global::<AppState>().get_theme() {
+            Theme::Workbench => (1190.0, 274.0),
+            Theme::Broadsheet => (1130.0, 277.0),
+            Theme::Terminal => (1140.0, 126.0),
+        };
+        click(window, x, y);
+        assert_eq!(*asked.borrow(), "q-photo", "{}: a click on Change photo", name("bot-info"));
+        info.on_run(|_| {});
+        info.set_open(false);
+    }
     open_keyboards(ui);
 }
 

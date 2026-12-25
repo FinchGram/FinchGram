@@ -268,7 +268,7 @@ fn contact_row(store: &store::Store, user: &api::User, names: &Names) -> FoundRo
         title: title.into(),
         picture,
         has_picture,
-        kind: if user.kind == api::UserType::Bot { ChatKind::Bot } else { ChatKind::User },
+        kind: if user.is_bot() { ChatKind::Bot } else { ChatKind::User },
         username: user.usernames.as_ref().and_then(|names| names.active_usernames.first()).cloned().unwrap_or_default().into(),
         status,
         last_seen,

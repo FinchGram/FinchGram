@@ -430,7 +430,9 @@ profile are pages the three share (`ui/pages/`), in the theme's colours, type an
   - The chat's info panel (`chat_info.rs`, the design's chat-info round): ⌘I, the header's sidebar
     icon (Terminal's "[chat info]") opens it beside the messages, squeezing them (the list yields
     down to 220px first), in every theme, and it stays open across chats and restarts
-    (`chat_info_open` in settings.toml). It heads the chat with its picture, name and status, then
+    (`chat_info_open` in settings.toml). It heads the chat with its picture, name and status, with
+    the search in it and, for a bot the account owns (userTypeBot's can_be_edited), Change photo:
+    the crop page of the management page below, by itself, then setBotProfilePhoto. Then come
     its facts (a user's phone, username and bio; a bot's or group's description; a public group's
     link; getUserFullInfo, getSupergroupFullInfo, getBasicGroupFullInfo), its settings
     (notifications, the mute's length, pin, the folders it is in, mark as read: viewMessages with

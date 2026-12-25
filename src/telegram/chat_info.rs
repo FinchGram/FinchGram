@@ -1,6 +1,7 @@
 //! The chat's info panel (the design's chat-info round): beside the conversation in every theme,
 //! squeezing it, opened with ⌘I or the header's sidebar icon and remembered across restarts
 //! (chat_info_open in settings.toml). It heads the open chat with its picture, name and status,
+//! the search in it and, for a bot the account owns, Change photo (its crop page is manage.rs's),
 //! then lists its facts (a user's phone, username and bio; a bot's or a group's description; a
 //! public group's link), its settings (notifications and the mute's length, pin, the folders it is
 //! in, mark as read, auto-delete), its shared media, a group's members, the invite link an
@@ -19,10 +20,11 @@ use serde_json::json;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::api::{self, BasicGroupFullInfo, ChatMemberStatus, ChatMembers, ChatType, FoundChatMessages, MessageSender, SupergroupFullInfo, UserFullInfo};
+use super::manage::NewPhoto;
 use super::store::{self, Names};
 use super::{Error, actions, conversation, send, with_ui};
 use crate::settings::Settings;
-use crate::{ChatInfo, ChatKind, Chats, Conversation, InfoMember, InfoRow, InfoRowKind, InfoSection, InfoWords, MainWindow};
+use crate::{ChatInfo, ChatKind, Chats, Conversation, InfoMember, InfoRow, InfoRowKind, InfoSection, InfoWords, MainWindow, ManageWords};
 
 /// How many of a group's members the panel lists.
 const MEMBERS: i32 = 5;
@@ -48,6 +50,8 @@ struct State {
     counts: [Option<i32>; 3],
     /// The newest photos and videos, for the tiles under the tabs.
     tiles: Vec<api::Message>,
+    /// The photo just given to a bot of the account's own (manage.rs), until Telegram's is here.
+    new_photo: Option<NewPhoto>,
     /// The folders row shows its choices.
     folders_open: bool,
     /// Workbench's sections folded away.
@@ -254,6 +258,22 @@ fn fetch_media(chat_id: i64, lookups: u64) {
     });
 }
 
+/// A new photo for the chat, on its way to Telegram (manage.rs): the panel shows it at once. None
+/// when Telegram refused it: the chat's own again.
+pub(super) fn show_photo(chat_id: i64, photo: Option<NewPhoto>) {
+    let current = STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        if state.chat_id != chat_id {
+            return false;
+        }
+        state.new_photo = photo;
+        true
+    });
+    if current {
+        refresh();
+    }
+}
+
 /// An answer came, for the chat `lookups` (let go when another chat came since).
 fn answered(lookups: u64, take: impl FnOnce(&mut State)) {
     let current = STATE.with(|state| {
@@ -349,7 +369,12 @@ fn refresh() {
                 .map(|number| format!("+{number}"))
                 .unwrap_or_default();
             let blocked = chat.block_list == Some(api::BlockList::Main);
+            let own_bot = user.is_some_and(api::User::is_own_bot);
+            let photo = chat.photo.as_ref().map(|photo| (photo.small.id, store.avatars.contains(&photo.small.id)));
+            // Asked for even while a new photo stands in for it: this is what downloads it.
             let (picture, has_picture) = store.chat_avatar(chat);
+            let new_photo = STATE.with(|state| state.borrow().new_photo.as_ref().filter(|new| new.stands_for(photo)).map(|new| new.image.clone()));
+            let (picture, has_picture) = new_photo.map_or((picture, has_picture), |image| (image, true));
             let folders = store.folder_choices(chat_id);
             let listed: Vec<InfoMember> = members
                 .iter()
@@ -368,10 +393,10 @@ fn refresh() {
                 })
                 .collect();
             let tiles = super::info_pages::tiles(store, chat_id, &newest, &names);
-            Some((kind, username, phone, blocked, chat.unread_count, picture, has_picture, folders, listed, chat.message_auto_delete_time, tiles))
+            Some((kind, own_bot, username, phone, blocked, chat.unread_count, picture, has_picture, folders, listed, chat.message_auto_delete_time, tiles))
         })
         .flatten();
-        let Some((kind, username, phone, blocked, unread, picture, has_picture, folders, listed, auto_delete, tiles)) = built else {
+        let Some((kind, own_bot, username, phone, blocked, unread, picture, has_picture, folders, listed, auto_delete, tiles)) = built else {
             info.set_quick(ModelRc::default());
             info.set_sections(ModelRc::default());
             return;
@@ -386,10 +411,15 @@ fn refresh() {
             InfoRow { value: value.into(), ..row(id, InfoRowKind::Info, icon, label) }
         };
 
-        // Under the name: the search in the chat; a call, which is still to come.
+        // Under the name: the search in the chat; a call, which is still to come; the photo of a
+        // bot the account owns (manage.rs).
         let mut quick = vec![InfoRow { key: "s".into(), ..row("q-search", InfoRowKind::Action, "magnifying-glass", words.invoke_search()) }];
         if kind == ChatKind::User {
             quick.push(InfoRow { grey: true, ..row("q-call", InfoRowKind::Action, "phone", words.invoke_call()) });
+        }
+        if own_bot {
+            let label = ui.global::<ManageWords>().invoke_change_photo();
+            quick.push(InfoRow { key: "c".into(), ..row("q-photo", InfoRowKind::Action, "camera", label) });
         }
 
         let mut sections = Vec::new();
@@ -566,6 +596,7 @@ fn run(id: &str) {
             conversation.set_search_open(true);
             conversation.set_search_requests(conversation.get_search_requests() + 1);
         }),
+        "q-photo" => super::manage::change_bot_photo(),
         "notif" => conversation::toggle_mute(chat_id),
         "pin" => conversation::toggle_pin(chat_id),
         "folders" => {
@@ -664,8 +695,8 @@ fn run_cursor() {
     }
 }
 
-/// Terminal: a row's letter (s search · m notifications · p pin · f folders · r read · b block ·
-/// x report · l leave · d delete).
+/// Terminal: a row's letter (s search · c a bot's photo · m notifications · p pin · f folders ·
+/// r read · b block · x report · l leave · d delete).
 fn run_key(key: &str) {
     let found = STATE.with(|state| state.borrow().walk.iter().find(|(_, letter)| letter == key).map(|(id, _)| id.clone()));
     if let Some(id) = found {

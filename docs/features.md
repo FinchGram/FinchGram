@@ -15,7 +15,8 @@ Everything FinchGram does today. The Terminal theme has a page of its own, [term
   ⌘1 … ⌘0.
   Manage your groups and channels: photo, name and description, public username or invite links,
   members and administrators with their rights, member permissions, slow mode, join approval and
-  topics; a channel's signatures and discussion group.
+  topics; a channel's signatures and discussion group. Change the photo of a bot you made, in its
+  chat's info panel.
 - **Messages.** Text with its formatting (bold, italic, code, links), replies and forwards, photos,
   videos, GIFs, stickers, files, and a card for a link's preview. A right click on a message gives
   its menu: reply, edit, copy, copy its link, forward, report, delete, or choose several. Photos

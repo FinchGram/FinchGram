@@ -434,7 +434,7 @@ fn load_bot_info(chat_id: i64) {
         let Some(chat) = store.chats.get(&chat_id) else { return Ask::Nothing };
         match chat.kind {
             ChatType::Private { user_id } | ChatType::Secret { user_id } => {
-                let bot = store.users.get(&user_id).is_some_and(|user| user.kind == api::UserType::Bot);
+                let bot = store.users.get(&user_id).is_some_and(api::User::is_bot);
                 if bot && !store.bot_infos.contains_key(&user_id) { Ask::Bot(user_id) } else { Ask::Nothing }
             }
             ChatType::BasicGroup { basic_group_id } if !store.group_commands.contains_key(&chat_id) => Ask::BasicGroup(basic_group_id),
